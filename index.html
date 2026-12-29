@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Flagstead 3D (v2 Prototype)</title>
+  <link rel="stylesheet" href="./styles/v2.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <header id="v2-top-bar">
+    <div class="v2-brand">
+      FLAGSTEAD <span class="tag">3D v2</span>
+    </div>
+    <button data-size="small">Small</button>
+    <button data-size="medium">Medium</button>
+    <button data-size="large">Large</button>
+    <button data-size="mine">Mines</button>
+    <button id="btn-road">Road</button>
+    <div class="v2-spacer"></div>
+    <div class="v2-speed-group">
+      <button data-speed="0">⏸</button>
+      <button data-speed="1" class="active">1×</button>
+      <button data-speed="2">2×</button>
+      <button data-speed="4">4×</button>
+    </div>
+    <button id="btn-orbit-l" title="Orbit Left (Q)">⟲</button>
+    <button id="btn-orbit-r" title="Orbit Right (E)">⟳</button>
+    <button id="btn-hq" title="Center on HQ">HQ</button>
+    <button id="btn-new-map">New Map</button>
+    <a class="v2-link" href="https://gcafsylven.github.io/Flagstead/" target="_blank" rel="noopener">v1 2D</a>
+  </header>
+
+  <div id="v2-build-drawer"></div>
+  <div id="v2-popup"></div>
+  <div id="v2-toast" class="v2-toast"></div>
+  <div id="v2-resources"></div>
+  <div id="v2-hint">Drag / WASD: Pan · Scroll: Zoom · Right-drag / Q·E: Orbit · R: Reset</div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

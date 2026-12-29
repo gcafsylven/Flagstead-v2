@@ -1,0 +1,103 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  background: #8ec5eb;
+  color: #f4ebd8;
+  user-select: none;
+}
+#viewport { position: fixed; inset: 0; }
+#viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+#v2-top-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+  display: flex; align-items: center; gap: 6px; padding: 7px 12px;
+  background: linear-gradient(180deg, rgba(84, 58, 34, 0.94), rgba(62, 42, 24, 0.92));
+  border-bottom: 2px solid #a8824f;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.35);
+  flex-wrap: wrap;
+}
+.v2-brand {
+  display: flex; align-items: center; gap: 7px; padding-right: 10px;
+  border-right: 1px solid rgba(255, 224, 168, 0.25);
+  font-weight: 800; font-size: 13px; letter-spacing: 0.06em; color: #ffe7b3;
+}
+.v2-brand span.tag {
+  font-size: 10px; padding: 2px 6px; border-radius: 4px;
+  background: #2b7a78; color: #eafffd; font-weight: 700;
+}
+#v2-top-bar button, #v2-top-bar a.v2-link {
+  border: 1px solid #b58d58;
+  background: linear-gradient(180deg, #876037, #684726);
+  color: #fff3da; font-size: 12px; font-weight: 600;
+  padding: 5px 10px; border-radius: 6px; cursor: pointer;
+  text-decoration: none;
+  transition: filter 0.12s, transform 0.08s;
+}
+#v2-top-bar button:hover, #v2-top-bar a.v2-link:hover { filter: brightness(1.14); }
+#v2-top-bar button.active { background: linear-gradient(180deg, #3c9b98, #286e6c); border-color: #8df0ec; }
+.v2-spacer { flex: 1; }
+.v2-speed-group { display: flex; gap: 3px; }
+
+#v2-build-drawer {
+  position: fixed; top: 50px; left: 12px; z-index: 25;
+  display: none; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px; width: min(560px, calc(100vw - 24px)); padding: 10px;
+  background: rgba(58, 40, 22, 0.94); border: 2px solid #b58d58;
+  border-radius: 9px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+#v2-build-drawer.open { display: grid; }
+.v2-bld-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 7px 9px; border-radius: 6px; border: 1px solid #9f7948;
+  background: linear-gradient(180deg, #7e5932, #5f4021); color: #fff2d6;
+  cursor: pointer; text-align: left;
+}
+.v2-bld-btn:hover:not(:disabled) { filter: brightness(1.15); }
+.v2-bld-btn.locked { opacity: 0.56; cursor: not-allowed; }
+.v2-bld-btn .name { font-size: 12px; font-weight: 700; }
+.v2-bld-btn .cost { font-size: 10px; color: #e2cfa8; }
+
+#v2-resources {
+  position: fixed; bottom: 12px; left: 12px; z-index: 18;
+  display: flex; gap: 10px; padding: 6px 12px; border-radius: 8px;
+  background: rgba(46, 32, 18, 0.86); border: 1px solid #a6814e;
+  font-size: 12px; font-weight: 700; color: #ffeccc;
+}
+#v2-hint {
+  position: fixed; bottom: 12px; right: 12px; z-index: 18;
+  padding: 6px 10px; border-radius: 8px;
+  background: rgba(34, 24, 14, 0.72); border: 1px solid rgba(181, 141, 88, 0.45);
+  font-size: 11px; color: #ead9b8;
+}
+#v2-popup {
+  position: fixed; bottom: 54px; left: 12px; z-index: 26;
+  display: none; flex-direction: column; gap: 6px; min-width: 210px; padding: 10px 12px;
+  background: rgba(58, 40, 22, 0.94); border: 2px solid #b58d58;
+  border-radius: 9px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+}
+#v2-popup.open { display: flex; }
+.v2-pop-title { font-size: 13px; font-weight: 800; color: #ffe8b8; }
+.v2-pop-sub { font-size: 11px; color: #dac59c; }
+.v2-pop-actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+.v2-pop-actions button {
+  padding: 4px 8px; font-size: 11px; font-weight: 700;
+  border-radius: 5px; border: 1px solid #b58d58;
+  background: #7c5833; color: #fff4dd; cursor: pointer;
+}
+.v2-pop-actions button.danger { background: #8f3028; border-color: #d96960; }
+
+.v2-toast {
+  position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 30;
+  padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 700;
+  background: rgba(34, 48, 36, 0.92); border: 1px solid #6ec97a; color: #ecffef;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s;
+}
+.v2-toast.show { opacity: 1; }
+.v2-toast.warning { background: rgba(78, 38, 22, 0.94); border-color: #e68c55; }
+.v2-toast.info { background: rgba(32, 54, 72, 0.92); border-color: #7cc0ec; }
+
+@media (max-width: 768px) {
+  #v2-hint { display: none; }
+  .v2-brand span.sub { display: none; }
+}
