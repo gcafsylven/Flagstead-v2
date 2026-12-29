@@ -129,20 +129,71 @@ html, body {
 }
 #v2-popup {
   position: fixed; bottom: 52px; left: 10px; z-index: 26;
-  display: none; flex-direction: column; gap: 6px; min-width: 210px; max-width: calc(100vw - 20px);
-  padding: 10px 12px;
-  background: rgba(58, 40, 22, 0.95); border: 2px solid #b58d58;
-  border-radius: 9px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  display: none; flex-direction: column; gap: 6px;
+  width: min(332px, calc(100vw - 20px)); max-height: min(68vh, 520px);
+  overflow-y: auto; padding: 10px 11px;
+  background: rgba(54, 37, 20, 0.96); border: 2px solid #b58d58;
+  border-radius: 10px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
 }
 #v2-popup.open { display: flex; }
-.v2-pop-title { font-size: 13px; font-weight: 800; color: #ffe8b8; }
-.v2-pop-sub { font-size: 11px; color: #dac59c; }
+.pop-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.pop-head-l { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pop-thumb { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; }
+.pop-close {
+  border: 1px solid #a8824f; background: #6b4928; color: #fff0d0;
+  width: 24px; height: 24px; border-radius: 5px; font-size: 16px; line-height: 1;
+  cursor: pointer; flex-shrink: 0;
+}
+.v2-pop-title { font-size: 13.5px; font-weight: 800; color: #ffe8b8; line-height: 1.15; }
+.v2-pop-sub { font-size: 10.5px; color: #dac59c; line-height: 1.25; }
+.pop-status { display: flex; }
+.pop-pill {
+  font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+.pop-pill.ok { background: #265934; color: #b8f5c7; }
+.pop-pill.warn { background: #6e4a18; color: #ffe09e; }
+.pop-pill.bad { background: #752722; color: #ffc2be; }
+.pop-box {
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 6px 8px; border-radius: 7px;
+  background: rgba(34, 22, 11, 0.55); border: 1px solid rgba(181, 141, 88, 0.35);
+}
+.pop-sec-hd { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 800; color: #f7deb0; margin-bottom: 2px; }
+.pop-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #ede0c4; gap: 6px; }
+.pop-row strong { color: #fff4d4; font-size: 11px; }
+.pop-bar { height: 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.45); overflow: hidden; margin: 2px 0; }
+.pop-bar-fill { height: 100%; background: linear-gradient(90deg, #5bbf62, #9be06c); }
+.pop-inv-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; max-height: 150px; overflow-y: auto; }
+.pop-inv-cell {
+  display: flex; justify-content: space-between; align-items: center; gap: 2px;
+  padding: 2px 5px; border-radius: 4px; background: rgba(255, 228, 172, 0.10); font-size: 9.5px; color: #f3e4c4;
+}
+.pop-inv-cell.empty { opacity: 0.42; }
+.pop-inv-cell span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-wrap { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.soldier-pill { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: #2d4e78; color: #eaf4ff; font-weight: 700; }
+.mini-chip {
+  padding: 2px 6px; font-size: 10px; font-weight: 700; border-radius: 4px;
+  border: 1px solid #a8824f; background: #6f4c2a; color: #fff2d6; cursor: pointer;
+}
+.mini-chip.on { background: #2d7a47; border-color: #7ee39b; }
+.mini-chip.danger { background: #8f3028; border-color: #d96960; }
+.mini-link { background: none; border: none; color: #ffba82; font-size: 10px; font-weight: 700; cursor: pointer; text-decoration: underline; }
+.pop-step { display: flex; gap: 3px; }
+.pop-step button { width: 24px; height: 22px; border-radius: 4px; border: 1px solid #b58d58; background: #7c5833; color: #fff4dd; font-weight: 800; cursor: pointer; }
+.pop-step button:disabled { opacity: 0.45; cursor: not-allowed; }
+.pop-atk-row { display: flex; align-items: center; gap: 6px; font-size: 11px; margin: 4px 0; }
+.pop-atk-row input { flex: 1; }
 .v2-pop-actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
 .v2-pop-actions button {
   padding: 5px 9px; font-size: 11px; font-weight: 700;
   border-radius: 5px; border: 1px solid #b58d58;
   background: #7c5833; color: #fff4dd; cursor: pointer;
 }
+.v2-pop-actions button.primary { background: linear-gradient(180deg, #3c9b98, #286e6c); border-color: #8df0ec; }
+.v2-pop-actions button.wide { flex: 1; text-align: center; }
+.v2-pop-actions button:disabled { opacity: 0.48; cursor: not-allowed; }
 .v2-pop-actions button.danger { background: #8f3028; border-color: #d96960; }
 
 .v2-toast {

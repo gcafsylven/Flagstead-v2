@@ -1,4 +1,5 @@
 // Flagstead 3D (v2) Entry Point — connects our decoupled sim engine to Three.js.
+import { createAIController, stepAI } from './ai.js';
 import { SCENARIOS } from './constants.js';
 import { createGameState, stepSimulation } from './simulation.js';
 import { createScene3D } from './scene3d.js';
@@ -8,6 +9,7 @@ const mount = document.getElementById('viewport');
 let speed = 1;
 let mapSeedOffset = 0;
 let state = createGameState(SCENARIOS[0]);
+let ai = createAIController();
 let uiApi = null;
 
 const sceneApi = createScene3D(mount, state, {
@@ -22,6 +24,7 @@ uiApi = createUI3D(() => state, sceneApi, {
     mapSeedOffset += 17;
     const sc = { ...SCENARIOS[0], seed: (SCENARIOS[0].seed || 42) + mapSeedOffset };
     state = createGameState(sc);
+    ai = createAIController();
     sceneApi.rebuildWorld(state);
     uiApi.renderPopup(null);
     uiApi.updateResources();
@@ -43,6 +46,7 @@ function loop(ts) {
 
   if (speed > 0) {
     stepSimulation(state, rawDt * speed);
+    stepAI(state, ai, rawDt * speed);
   }
   sceneApi.renderFrame(rawDt, elapsed);
 
@@ -50,6 +54,7 @@ function loop(ts) {
   if (resTimer >= 0.6) {
     resTimer = 0;
     uiApi.updateResources();
+    uiApi.refreshPopup?.();
   }
 }
 

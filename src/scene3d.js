@@ -3,11 +3,11 @@ import * as THREE from 'three';
 import { BUILDING_DEFS, FACTION, SITE_TYPE } from './constants.js';
 import { hasMatchingMineSign } from './mapGen.js';
 import { diagnoseRoadFailure, findRoadPath } from './pathfinding.js';
-import { buildRoad, callGeologist, demolishBuilding, findHQ, placeBuilding, placeFlag, toggleBuildingPause } from './simulation.js';
+import { buildRoad, callGeologist, callScout, clearToolQueue, demolishBuilding, enqueueToolOrder, findHQ, launchAttack, placeBuilding, placeFlag, removeFlag, removeRoad, setBuildingTargetSoldiers, toggleBuildingGold, toggleBuildingPause } from './simulation.js';
 import { createRendererAndLighting } from './lighting3d.js';
-import { buildNatureInstanced, createAnimalMesh3D, createBuildingMesh3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, getLoadedTreeMask, hasLoadedAnimalGlb, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadAnimalGlbs, preloadBuildingGlbs, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime, updateTreeWindTime } from './models3d.js';
+import { buildNatureInstanced, createAnimalMesh3D, createBuildingMesh3D, createConstructionPile3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, getLoadedTreeMask, hasLoadedAnimalGlb, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadAnimalGlbs, preloadBuildingGlbs, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime, updateTreeWindTime } from './models3d.js';
 import { buildBuildingYardsMesh, buildRoadsMesh, buildTerrain3D, buildTerritoryBorderMesh } from './terrain3d.js';
-import { WATER_LEVEL, gridTo3D, worldToNearestGrid } from './worldMath.js';
+import { WATER_LEVEL, gridTo3D, sampleHeight3D, worldToNearestGrid } from './worldMath.js';
 
 export function createScene3D(container, initialState, callbacks = {}) {
   const scene = new THREE.Scene();
@@ -77,6 +77,15 @@ export function createScene3D(container, initialState, callbacks = {}) {
   hoverRing.rotation.x = -Math.PI / 2;
   hoverRing.visible = false;
   scene.add(hoverRing);
+
+  // Golden selection ring highlighting the currently clicked building, flag, road, or ground tile
+  const selectedRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.48, 0.68, 24),
+    new THREE.MeshBasicMaterial({ color: '#ffd84d', side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+  );
+  selectedRing.rotation.x = -Math.PI / 2;
+  selectedRing.visible = false;
+  scene.add(selectedRing);
 
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
@@ -296,7 +305,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
   function syncEntities(time, dt = 0.016) {
     const { map } = state;
 
-    // 1. Buildings (hot-swaps seamlessly from placeholder to Blender GLB once loaded!)
+    // 1. Buildings (hot-swaps seamlessly from placeholder to Blender GLB + live construction material piles!)
     for (const [id, bld] of state.buildings) {
       const stageBucket = bld.state === 'constructing' ? Math.floor((bld.buildProgress || 0) * 3) : 9;
       const key = `${bld.type}:${bld.state}:${stageBucket}:${hasLoadedGlb(bld.type) ? 'glb' : 'proc'}`;
@@ -307,8 +316,23 @@ export function createScene3D(container, initialState, callbacks = {}) {
         const p = gridTo3D(map, bld.x, bld.y);
         grp.position.set(p.x, p.y - 0.04, p.z);
         scene.add(grp);
-        rec = { group: grp, stateKey: key };
+        rec = { group: grp, stateKey: key, pileGroup: null, pileSig: '' };
         buildingMeshes.set(id, rec);
+      }
+      if (bld.state === 'constructing') {
+        const pHave = bld.buildCostDelivered?.plank || 0;
+        const sHave = bld.buildCostDelivered?.stone || 0;
+        const pileSig = `${pHave}:${sHave}:${Math.floor((bld.buildProgress || 0) * 5)}`;
+        if (pileSig !== rec.pileSig) {
+          if (rec.pileGroup) rec.group.remove(rec.pileGroup);
+          rec.pileGroup = createConstructionPile3D(pHave, sHave, bld.buildProgress || 0);
+          rec.group.add(rec.pileGroup);
+          rec.pileSig = pileSig;
+        }
+      } else if (rec.pileGroup) {
+        rec.group.remove(rec.pileGroup);
+        rec.pileGroup = null;
+        rec.pileSig = '';
       }
       if (rec.group.userData.sails && bld.state === 'active' && !bld.paused) {
         const spinRate = bld.workerPresent ? 2.45 : 1.15;
@@ -379,23 +403,46 @@ export function createScene3D(container, initialState, callbacks = {}) {
       }
       mesh.visible = true;
       const p = gridTo3D(map, s.x, s.y);
-      mesh.position.set(p.x, p.y, p.z);
-      const isMoving = s.waypoints && s.waypointIdx < s.waypoints.length;
+      let wx = p.x, wy = p.y, wz = p.z;
+      let forcedYaw = null;
+
+      // Natural woodcutter / quarrier standoff so they chop OUTSIDE tree trunks & granite rocks (facing the target!)
+      if ((s.workSub === 'chop' || s.workSub === 'quarry') && s.targetX !== undefined && (s.state === 'outdoor_working' || s.state === 'outdoor_going')) {
+        const tp = gridTo3D(map, s.targetX, s.targetY);
+        const dToTgt = Math.hypot(wx - tp.x, wz - tp.z);
+        const standoff = s.workSub === 'chop' ? 0.84 : 0.78;
+        if (s.state === 'outdoor_working' || dToTgt < standoff) {
+          const homeBld = s.homeBuildingId ? state.buildings.get(s.homeBuildingId) : null;
+          let dirX = homeBld ? (gridTo3D(map, homeBld.x, homeBld.y).x - tp.x) : 0;
+          let dirZ = homeBld ? (gridTo3D(map, homeBld.x, homeBld.y).z - tp.z) : 1;
+          const dLen = Math.hypot(dirX, dirZ) || 1;
+          dirX /= dLen; dirZ /= dLen;
+          // Gently bias toward camera front (+Z) if dead behind the tree so worker stays visible!
+          if (dirZ < -0.55) { dirZ = 0.25; const nl = Math.hypot(dirX, dirZ) || 1; dirX /= nl; dirZ /= nl; }
+          wx = tp.x + dirX * standoff;
+          wz = tp.z + dirZ * standoff;
+          wy = sampleHeight3D(map, wx, wz);
+          forcedYaw = Math.atan2(tp.x - wx, tp.z - wz);
+        }
+      }
+
+      mesh.position.set(wx, wy, wz);
+      const isMoving = s.waypoints && s.waypointIdx < s.waypoints.length && !(s.state === 'outdoor_going' && forcedYaw !== null);
 
       if (mesh.userData.isRigged) {
         // Compute real-world 3D facing yaw & velocity-locked walk cycle speed (zero foot sliding!)
-        let targetYaw = null;
+        let targetYaw = forcedYaw;
         let stepDist = 0;
         if (mesh.userData.prevX !== null && mesh.userData.prevZ !== null) {
-          const dx = p.x - mesh.userData.prevX;
-          const dz = p.z - mesh.userData.prevZ;
+          const dx = wx - mesh.userData.prevX;
+          const dz = wz - mesh.userData.prevZ;
           stepDist = Math.hypot(dx, dz);
-          if (stepDist > 0.003) {
+          if (targetYaw === null && stepDist > 0.003) {
             targetYaw = Math.atan2(dx, dz);
           }
         }
-        mesh.userData.prevX = p.x;
-        mesh.userData.prevZ = p.z;
+        mesh.userData.prevX = wx;
+        mesh.userData.prevZ = wz;
         if (targetYaw === null && typeof s.moveAngle === 'number') {
           targetYaw = Math.PI * 0.5 - s.moveAngle;
         }
@@ -679,18 +726,31 @@ export function createScene3D(container, initialState, callbacks = {}) {
       const bld = state.buildings.get(bldId);
       if (bld) {
         ui.selected = { type: 'building', id: bldId };
+        const p = gridTo3D(state.map, bld.x, bld.y, 0.09);
+        selectedRing.position.set(p.x, p.y, p.z);
+        selectedRing.visible = true;
         callbacks.onSelect?.(ui.selected);
         return;
       }
     }
     const flagId = state.flagAt.get(v.idx);
     if (flagId) {
+      const fl = state.flags.get(flagId);
       ui.selected = { type: 'flag', id: flagId };
+      if (fl) {
+        const p = gridTo3D(state.map, fl.x, fl.y, 0.09);
+        selectedRing.position.set(p.x, p.y, p.z);
+        selectedRing.visible = true;
+      }
       callbacks.onSelect?.(ui.selected);
       return;
     }
-    ui.selected = null;
-    callbacks.onSelect?.(null);
+    // Clicking open ground or an existing road opens the Terrain/Road tile menu so players can place or split flags!
+    ui.selected = { type: 'tile', x: v.x, y: v.y };
+    const tp = gridTo3D(state.map, v.x, v.y, 0.09);
+    selectedRing.position.set(tp.x, tp.y, tp.z);
+    selectedRing.visible = true;
+    callbacks.onSelect?.(ui.selected);
   }
 
   // Smooth locked-iso 1-finger/mouse pan & 2-finger pinch-to-zoom (full iPhone & desktop support!)
@@ -800,6 +860,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
       setPlaceType(null);
       setRoadMode(false);
       ui.selected = null;
+      selectedRing.visible = false;
       callbacks.onSelect?.(null);
       callbacks.onStateChange?.();
     } else if (e.key.toLowerCase() === 'r') {
@@ -862,6 +923,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
       buildings: state.buildings.size,
+      playerBuildings: [...state.buildings.values()].filter((b) => b.faction === FACTION.PLAYER).length,
+      aiBuildings: [...state.buildings.values()].filter((b) => b.faction === FACTION.AI).length,
+      aiRoads: [...state.roads.values()].filter((r) => r.faction === FACTION.AI).length,
       flags: state.flags.size,
       settlers: state.settlers.size,
       roads: state.roads.size,
@@ -877,11 +941,91 @@ export function createScene3D(container, initialState, callbacks = {}) {
     setPlaceType,
     setRoadMode,
     focusOnHQ,
+    focusOnAI: () => {
+      const hq = findHQ(state, FACTION.AI);
+      if (hq) {
+        const p = gridTo3D(state.map, hq.x, hq.y);
+        camState.target.set(p.x, p.y * 0.5, p.z + 0.8);
+        camState.zoom = 1.0;
+        applyCamera();
+      }
+    },
     resetCamera: () => { camState.zoom = 1.0; applyCamera(); },
     getUIState: () => ui,
+    clearSelection: () => {
+      ui.selected = null;
+      selectedRing.visible = false;
+      callbacks.onSelect?.(null);
+    },
+    placeFlagAt: (x, y, allowRoadJunction = true) => {
+      const res = placeFlag(state, x, y, FACTION.PLAYER, allowRoadJunction);
+      if (res && res.ok && res.flag) {
+        ui.selected = { type: 'flag', id: res.flag.id };
+        const fp = gridTo3D(state.map, res.flag.x, res.flag.y, 0.09);
+        selectedRing.position.set(fp.x, fp.y, fp.z);
+        selectedRing.visible = true;
+        refreshSitePads();
+        callbacks.onToast?.('Flag placed!', 'success');
+        callbacks.onSelect?.(ui.selected);
+        callbacks.onStateChange?.();
+      } else {
+        callbacks.onToast?.(res?.reason || 'Cannot place flag here.', 'warning');
+      }
+    },
+    removeFlagSelected: () => {
+      if (ui.selected?.type === 'flag') {
+        const res = removeFlag(state, ui.selected.id, FACTION.PLAYER);
+        if (res?.ok) {
+          ui.selected = null;
+          selectedRing.visible = false;
+          callbacks.onSelect?.(null);
+          callbacks.onToast?.('Flag removed.', 'info');
+          refreshSitePads();
+        } else {
+          callbacks.onToast?.(res?.reason || 'Cannot remove flag.', 'warning');
+        }
+      }
+    },
+    removeRoadById: (roadId) => {
+      removeRoad(state, roadId, FACTION.PLAYER);
+      callbacks.onToast?.('Road removed.', 'info');
+      callbacks.onSelect?.(ui.selected);
+      refreshSitePads();
+    },
     pauseSelected: () => {
       if (ui.selected?.type === 'building') {
         toggleBuildingPause(state, ui.selected.id, FACTION.PLAYER);
+        callbacks.onSelect?.(ui.selected);
+      }
+    },
+    toggleGoldSelected: () => {
+      if (ui.selected?.type === 'building') {
+        toggleBuildingGold(state, ui.selected.id, FACTION.PLAYER);
+        callbacks.onSelect?.(ui.selected);
+      }
+    },
+    setTargetSoldiersSelected: (n) => {
+      if (ui.selected?.type === 'building') {
+        setBuildingTargetSoldiers(state, ui.selected.id, n, FACTION.PLAYER);
+        callbacks.onSelect?.(ui.selected);
+      }
+    },
+    enqueueToolSelected: (tool) => {
+      if (ui.selected?.type === 'building') {
+        enqueueToolOrder(state, ui.selected.id, tool, FACTION.PLAYER);
+        callbacks.onSelect?.(ui.selected);
+      }
+    },
+    clearToolQueueSelected: () => {
+      if (ui.selected?.type === 'building') {
+        clearToolQueue(state, ui.selected.id, FACTION.PLAYER);
+        callbacks.onSelect?.(ui.selected);
+      }
+    },
+    launchAttackSelected: (count) => {
+      if (ui.selected?.type === 'building') {
+        const res = launchAttack(state, ui.selected.id, count, FACTION.PLAYER);
+        callbacks.onToast?.(res?.ok ? `Attack launched with ${count} soldiers!` : (res?.reason || 'Cannot attack.'), res?.ok ? 'success' : 'warning');
         callbacks.onSelect?.(ui.selected);
       }
     },
@@ -889,6 +1033,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
       if (ui.selected?.type === 'building') {
         demolishBuilding(state, ui.selected.id, FACTION.PLAYER);
         ui.selected = null;
+        selectedRing.visible = false;
         callbacks.onSelect?.(null);
         refreshSitePads();
       }
@@ -897,6 +1042,12 @@ export function createScene3D(container, initialState, callbacks = {}) {
       if (ui.selected?.type === 'flag') {
         callGeologist(state, ui.selected.id, FACTION.PLAYER);
         callbacks.onToast?.('Geologist dispatched!', 'success');
+      }
+    },
+    callScoutAtSelected: () => {
+      if (ui.selected?.type === 'flag') {
+        callScout(state, ui.selected.id, FACTION.PLAYER);
+        callbacks.onToast?.('Scout dispatched!', 'success');
       }
     },
   };

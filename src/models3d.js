@@ -7,7 +7,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS, MINERAL } from './constants.js';
 import { hashInt } from './worldMath.js';
 
-const MODEL_VERSION = '15';
+const MODEL_VERSION = '16';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const animalGlbCache = new Map(); // kind -> { root, clips, scale, yOff } | null
@@ -300,10 +300,10 @@ export const ANIMAL_MODEL_SPECS = {
   duck:      { height: 0.42, stride: 0.60 },
   rabbit:    { height: 0.38, stride: 0.65 },
   frog:      { height: 0.28, stride: 0.55 },
-  eagle:     { height: 0.55, stride: 1.00 },
-  seagull:   { height: 0.36, stride: 1.00 },
-  bird:      { height: 0.26, stride: 1.00 },
-  butterfly: { height: 0.22, stride: 1.00 },
+  eagle:     { height: 1.05, stride: 1.00, scaleByMax: true },
+  seagull:   { height: 0.68, stride: 1.00, scaleByMax: true },
+  bird:      { height: 0.42, stride: 1.00, scaleByMax: true },
+  butterfly: { height: 0.18, stride: 1.00, scaleByMax: true },
 };
 
 export async function preloadAnimalGlbs() {
@@ -325,7 +325,8 @@ export async function preloadAnimalGlbs() {
         const box = new THREE.Box3().setFromObject(root);
         const size = new THREE.Vector3();
         box.getSize(size);
-        const scale = size.y > 0.001 ? spec.height / size.y : 1;
+        const dim = spec.scaleByMax ? Math.max(size.x, size.y, size.z) : size.y;
+        const scale = dim > 0.001 ? spec.height / dim : 1;
         const yOff = -box.min.y * scale;
         const rec = { root, clips: gltf.animations || [], scale, yOff, stride: spec.stride };
         animalGlbCache.set(kind, rec);
@@ -1090,42 +1091,157 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     addWheatStalks(goldItems, goldMat, 1.05);
   }
 
-  // Geologist mineral prospecting signs!
+  // Classic 2D-Settlers style standing wooden mining signposts with ore emblem & 1..3 richness dots!
   if (buckets.signs.length > 0) {
-    const signColors = {
-      [MINERAL.GOLD]: '#f2c230',
-      [MINERAL.IRON]: '#d87a4a',
-      [MINERAL.COAL]: '#2d3238',
-      [MINERAL.GRANITE]: '#9aa1a8',
-      [MINERAL.WATER]: '#4bb2ec',
-      99: '#8e9296',
-    };
-    const stakeGeo = new THREE.CylinderGeometry(0.025, 0.03, 0.62, 5);
-    stakeGeo.translate(0, 0.31, 0);
-    const badgeGeo = new THREE.OctahedronGeometry(0.14, 0);
+    const stakeGeo = new THREE.CylinderGeometry(0.030, 0.036, 0.72, 6);
+    stakeGeo.translate(0, 0.36, 0);
+    const smallStakeGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.36, 5);
+    smallStakeGeo.translate(0, 0.18, 0);
+    const boardGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.042, 16);
+    boardGeo.rotateX(Math.PI / 2);
+
     for (const sg of buckets.signs) {
       const p = gridTo3DFn(map, sg.x, sg.y);
-      const sc = sg.mineral === 99 ? 0.65 : (0.78 + Math.min(3, sg.size) * 0.16);
-      const stake = new THREE.Mesh(stakeGeo, MATS.timber);
-      stake.position.set(p.x, p.y, p.z);
-      stake.scale.setScalar(sc);
-      stake.castShadow = true;
-      group.add(stake);
+      if (sg.mineral === 99) {
+        // Prospected empty vein: small low crossed wooden stakes
+        const st1 = new THREE.Mesh(smallStakeGeo, MATS.timber);
+        st1.position.set(p.x, p.y, p.z);
+        st1.rotation.z = 0.28;
+        const st2 = new THREE.Mesh(smallStakeGeo, MATS.timber);
+        st2.position.set(p.x, p.y, p.z);
+        st2.rotation.z = -0.28;
+        group.add(st1, st2);
+        continue;
+      }
+      const lvl = Math.max(1, Math.min(3, sg.size || 1));
+      const sc = 0.90 + (lvl - 1) * 0.12;
+      const post = new THREE.Mesh(stakeGeo, MATS.timber);
+      post.position.set(p.x, p.y, p.z);
+      post.scale.setScalar(sc);
+      post.castShadow = true;
+      group.add(post);
 
-      const bMat = new THREE.MeshStandardMaterial({
-        color: signColors[sg.mineral] || '#d0d0d0',
-        roughness: sg.mineral === MINERAL.GOLD ? 0.3 : 0.65,
-        metalness: sg.mineral === MINERAL.GOLD ? 0.7 : 0.15,
-      });
-      const badge = new THREE.Mesh(badgeGeo, bMat);
-      badge.position.set(p.x, p.y + 0.66 * sc, p.z);
-      badge.scale.setScalar(sc);
-      badge.castShadow = true;
-      group.add(badge);
+      const faceMat = getMiningSignFaceMaterial(sg.mineral, lvl);
+      const board = new THREE.Mesh(boardGeo, [MATS.timber, faceMat, faceMat]);
+      board.position.set(p.x, p.y + 0.72 * sc, p.z + 0.02);
+      board.scale.setScalar(sc);
+      board.castShadow = true;
+      group.add(board);
     }
   }
 
   return group;
+}
+
+const signFaceMatCache = new Map();
+function getMiningSignFaceMaterial(mineral, level) {
+  const key = `${mineral}:${level}`;
+  if (signFaceMatCache.has(key)) return signFaceMatCache.get(key);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+
+  // Cream signboard face with warm brown wooden border ring
+  ctx.fillStyle = '#5c3a1e';
+  ctx.beginPath(); ctx.arc(64, 64, 62, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f6eed7';
+  ctx.beginPath(); ctx.arc(64, 64, 52, 0, Math.PI * 2); ctx.fill();
+
+  // Richness dots along top arc (1..3 dots matching 2D Settlers!)
+  const dotCol = level === 3 ? '#d49a1a' : level === 2 ? '#b86820' : '#6e5f48';
+  const dotOffs = level === 1 ? [[64, 28]] : level === 2 ? [[48, 30], [80, 30]] : [[42, 34], [64, 25], [86, 34]];
+  ctx.fillStyle = dotCol;
+  for (const [dx, dy] of dotOffs) {
+    ctx.beginPath(); ctx.arc(dx, dy, 7.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3b2614'; ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  // Distinct ore emblem in center
+  if (mineral === MINERAL.WATER) {
+    ctx.fillStyle = '#329ce0';
+    ctx.beginPath();
+    ctx.moveTo(64, 46);
+    ctx.quadraticCurveTo(92, 82, 64, 102);
+    ctx.quadraticCurveTo(36, 82, 64, 46);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.beginPath(); ctx.arc(57, 76, 5, 0, Math.PI * 2); ctx.fill();
+  } else {
+    const col = mineral === MINERAL.GOLD ? '#eab628'
+      : mineral === MINERAL.IRON ? '#c46438'
+        : mineral === MINERAL.COAL ? '#2b2f35'
+          : '#8c949e';
+    const hi = mineral === MINERAL.GOLD ? '#ffe680'
+      : mineral === MINERAL.IRON ? '#f0a074'
+        : mineral === MINERAL.COAL ? '#5c646d'
+          : '#cbd3dc';
+    for (const [ox, oy, rr] of [[50, 82, 15], [78, 82, 15], [64, 60, 15]]) {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(ox, oy, rr, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#2d1e10'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.fillStyle = hi;
+      ctx.beginPath(); ctx.arc(ox - 4, oy - 5, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, metalness: 0.04 });
+  signFaceMatCache.set(key, mat);
+  return mat;
+}
+
+// 3D delivered plank & stone material piles displayed beside active construction scaffolding!
+export function createConstructionPile3D(planksHave = 0, stoneHave = 0, buildProgress = 0) {
+  const g = new THREE.Group();
+  const visPlanks = planksHave > 0 && buildProgress < 0.94
+    ? Math.max(1, Math.round(planksHave * (1 - buildProgress * 0.72)))
+    : 0;
+  const visStone = stoneHave > 0 && buildProgress < 0.94
+    ? Math.max(1, Math.round(stoneHave * (1 - buildProgress * 0.72)))
+    : 0;
+
+  if (visPlanks > 0) {
+    const stack = new THREE.Group();
+    stack.position.set(-0.88, 0.02, 0.62);
+    const pGeo = new THREE.BoxGeometry(0.62, 0.075, 0.16);
+    const pMat = MATS.timberLight;
+    const count = Math.min(8, visPlanks * 2);
+    for (let i = 0; i < count; i++) {
+      const layer = Math.floor(i / 2);
+      const side = (i % 2) === 0 ? -0.10 : 0.10;
+      const b = new THREE.Mesh(pGeo, pMat);
+      if (layer % 2 === 0) b.position.set(0, 0.05 + layer * 0.075, side);
+      else { b.rotation.y = Math.PI / 2; b.position.set(side, 0.05 + layer * 0.075, 0); }
+      b.castShadow = true; b.receiveShadow = true;
+      stack.add(b);
+    }
+    g.add(stack);
+  }
+
+  if (visStone > 0) {
+    const pile = new THREE.Group();
+    pile.position.set(0.84, 0.02, 0.56);
+    const sGeo = new THREE.DodecahedronGeometry(0.165, 0);
+    const count = Math.min(7, visStone * 2);
+    const offs = [
+      [-0.14, 0.11, -0.06], [0.14, 0.11, -0.04], [0, 0.11, 0.15],
+      [-0.08, 0.28, 0.02], [0.11, 0.28, 0.05], [0, 0.42, 0.02], [0.02, 0.11, -0.18],
+    ];
+    for (let i = 0; i < count; i++) {
+      const [ox, oy, oz] = offs[i];
+      const st = new THREE.Mesh(sGeo, i % 2 === 0 ? MATS.granite : MATS.stone);
+      st.position.set(ox, oy, oz);
+      st.rotation.set(i * 0.5, i * 1.1, 0.2);
+      st.scale.set(1.15, 0.80, 0.98);
+      st.castShadow = true; st.receiveShadow = true;
+      pile.add(st);
+    }
+    g.add(pile);
+  }
+  return g;
 }
 
 // Shared cloth-wind uniform & shader-driven waving pennant flags pinned strictly at the pole!
