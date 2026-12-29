@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { OBJECT_TYPE, GOODS } from './constants.js';
+import { OBJECT_TYPE, GOODS, MINERAL } from './constants.js';
 import { hashInt } from './worldMath.js';
 
-const MODEL_VERSION = '10';
+const MODEL_VERSION = '12';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const tunicMatCache = new Map(); // hex -> cloned MAT_Tunic THREE.Material
@@ -176,6 +176,25 @@ export const BUILDING_MODEL_SPECS = {
   gold_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },
   granite_mine:   { height: 2.30, rotY: TRIPO_SE_ROT },
 };
+
+// Pre-wired Tripo/Blender tree GLB specs — automatically replaces procedural trees once placed in assets/models/
+export const TREE_MODEL_SPECS = {
+  tree_pine:   { height: 2.95 },
+  tree_oak:    { height: 2.75 },
+  tree_birch:  { height: 2.85 },
+  tree_autumn: { height: 2.70 },
+  tree_palm:   { height: 2.80 },
+};
+
+export async function preloadTreeGlbs() {
+  await Promise.allSettled(
+    Object.entries(TREE_MODEL_SPECS).map(([k, spec]) => tryLoadGlb(k, spec.height, spec))
+  );
+}
+
+export function hasAnyTreeGlb() {
+  return Object.keys(TREE_MODEL_SPECS).some((k) => !!glbCache.get(k));
+}
 
 export async function preloadBuildingGlbs(keys = Object.keys(BUILDING_MODEL_SPECS)) {
   const chunkSize = 4;
@@ -540,20 +559,24 @@ export function buildNatureInstanced(map) {
     bushAut: [],
     berries: [],
     granite: [],
+    stump: [],
+    wheat: [],
+    signs: [],
   };
 
   for (let y = 0; y < map.height; y++) {
     for (let x = 0; x < map.width; x++) {
       const i = map.idx(x, y);
       const obj = map.objectType[i];
-      if (obj === OBJECT_TYPE.NONE) continue;
-      const stage = map.objectStage[i] || 3;
+      const signM = map.signMineral ? map.signMineral[i] : 0;
+      if (obj === OBJECT_TYPE.NONE && !signM) continue;
+      const stage = map.objectStage[i] || 0;
       const h = hashInt(i);
       const scaleVar = 0.86 + (((h >>> 8) & 255) / 255) * 0.28;
       const jx = (((h & 255) / 255) * 2 - 1) * 0.24;
       const jz = ((((h >>> 16) & 255) / 255) * 2 - 1) * 0.20;
       const rot = ((h >>> 4) / 268435455) * Math.PI * 2;
-      const item = { x, y, i, stage, scaleVar, jx, jz, rot, h };
+      const item = { x, y, i, stage: stage || 3, rawStage: stage, scaleVar, jx, jz, rot, h };
 
       if (obj === OBJECT_TYPE.TREE_PINE || obj === OBJECT_TYPE.TREE_CYPRESS) buckets.pine.push(item);
       else if (obj === OBJECT_TYPE.TREE_OAK) buckets.oak.push(item);
@@ -565,24 +588,91 @@ export function buildNatureInstanced(map) {
         else buckets.bush.push(item);
       } else if (obj === OBJECT_TYPE.BERRIES) buckets.berries.push(item);
       else if (obj === OBJECT_TYPE.GRANITE) buckets.granite.push(item);
+      else if (obj === OBJECT_TYPE.STUMP) buckets.stump.push(item);
+      else if (obj === OBJECT_TYPE.WHEAT) buckets.wheat.push(item);
+
+      if (signM > 0) {
+        buckets.signs.push({ x, y, i, mineral: signM, size: map.signSize?.[i] || 1 });
+      }
     }
   }
 
   return { group, buckets };
 }
 
+// Soft contact shadow disc placed under trees to ground them cleanly on the HD grass
+const treeShadowGeo = new THREE.CircleGeometry(0.95, 14);
+treeShadowGeo.rotateX(-Math.PI / 2);
+const treeShadowMat = new THREE.MeshBasicMaterial({
+  color: '#10200b',
+  transparent: true,
+  opacity: 0.26,
+  depthWrite: false,
+});
+
+function addGlbTreeInstances(group, key, items, map, gridTo3DFn, dummy) {
+  const cached = glbCache.get(key);
+  if (!cached || !items.length) return false;
+  const meshes = [];
+  cached.updateMatrixWorld(true);
+  cached.traverse((c) => {
+    if (c.isMesh && c.geometry) {
+      meshes.push({ geo: c.geometry, mat: c.material, localMat: c.matrixWorld.clone() });
+    }
+  });
+  if (!meshes.length) return false;
+  const n = items.length;
+  const insts = meshes.map((m) => {
+    const im = new THREE.InstancedMesh(m.geo, m.mat, n);
+    im.castShadow = true;
+    im.receiveShadow = true;
+    group.add(im);
+    return im;
+  });
+  const tmpM = new THREE.Matrix4();
+  items.forEach((it, idx) => {
+    const p = gridTo3DFn(map, it.x, it.y);
+    const s = (it.stage === 1 ? 0.45 : it.stage === 2 ? 0.74 : 1.0) * it.scaleVar;
+    dummy.position.set(p.x + it.jx, p.y - 0.04, p.z + it.jz);
+    dummy.rotation.set(0, it.rot, 0);
+    dummy.scale.setScalar(s);
+    dummy.updateMatrix();
+    for (let mi = 0; mi < meshes.length; mi++) {
+      tmpM.multiplyMatrices(dummy.matrix, meshes[mi].localMat);
+      insts[mi].setMatrixAt(idx, tmpM);
+    }
+  });
+  return true;
+}
+
 export function populateNatureMeshes(map, buckets, gridTo3DFn) {
   const group = new THREE.Group();
   const dummy = new THREE.Object3D();
 
-  // Shared tree trunk & sculpted cone/sphere geometries
+  // Soft ground contact shadow discs under all trees
+  const allTrees = [...buckets.pine, ...buckets.oak, ...buckets.birch, ...buckets.autumn, ...buckets.palm];
+  if (allTrees.length > 0) {
+    const shInst = new THREE.InstancedMesh(treeShadowGeo, treeShadowMat, allTrees.length);
+    allTrees.forEach((it, idx) => {
+      const p = gridTo3DFn(map, it.x, it.y);
+      const s = (it.stage === 1 ? 0.45 : it.stage === 2 ? 0.74 : 1.0) * it.scaleVar;
+      dummy.position.set(p.x + it.jx + 0.14 * s, p.y + 0.032, p.z + it.jz + 0.10 * s);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(s * 1.05, 1, s * 0.82);
+      dummy.updateMatrix();
+      shInst.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(shInst);
+  }
+
+  // Shared tree trunk & sculpted cone/sphere geometries (fallback until Tripo tree GLBs are added)
   const trunkGeo = new THREE.CylinderGeometry(0.11, 0.19, 0.85, 7);
   trunkGeo.translate(0, 0.42, 0);
   const pineC1 = new THREE.ConeGeometry(0.76, 1.15, 8); pineC1.translate(0, 1.05, 0);
   const pineC2 = new THREE.ConeGeometry(0.58, 1.05, 8); pineC2.translate(0, 1.72, 0);
   const pineC3 = new THREE.ConeGeometry(0.36, 0.85, 8); pineC3.translate(0, 2.32, 0);
 
-  if (buckets.pine.length > 0) {
+  if (buckets.pine.length > 0 && !addGlbTreeInstances(group, 'tree_pine', buckets.pine, map, gridTo3DFn, dummy)) {
     const n = buckets.pine.length;
     const tInst = new THREE.InstancedMesh(trunkGeo, MATS.trunk, n);
     const c1 = new THREE.InstancedMesh(pineC1, MATS.pineFoliage, n);
@@ -603,9 +693,9 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     for (const m of [tInst, c1, c2, c3]) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
   }
 
-  // Broad sculpted multi-puff deciduous trees (Oak, Sunlit Lime Birch, Warm Autumn)
-  const decCluster = (items, foliageMat, heightMul = 1.0, spread = 1.0) => {
+  const decCluster = (key, items, foliageMat, heightMul = 1.0, spread = 1.0) => {
     if (!items.length) return;
+    if (addGlbTreeInstances(group, key, items, map, gridTo3DFn, dummy)) return;
     const n = items.length;
     const tInst = new THREE.InstancedMesh(trunkGeo, MATS.trunk, n);
     const pGeo = new THREE.DodecahedronGeometry(0.62, 1);
@@ -640,12 +730,11 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     puffInsts.forEach((m) => { m.castShadow = true; m.receiveShadow = true; group.add(m); });
   };
 
-  decCluster(buckets.oak, MATS.oakFoliage, 0.96, 1.12);
-  decCluster(buckets.birch, MATS.birchFoliage, 1.16, 0.94);
-  decCluster(buckets.autumn, MATS.autumnFoliage, 1.02, 1.06);
+  decCluster('tree_oak', buckets.oak, MATS.oakFoliage, 0.96, 1.12);
+  decCluster('tree_birch', buckets.birch, MATS.birchFoliage, 1.16, 0.94);
+  decCluster('tree_autumn', buckets.autumn, MATS.autumnFoliage, 1.02, 1.06);
 
-  // Coastal palms
-  if (buckets.palm.length > 0) {
+  if (buckets.palm.length > 0 && !addGlbTreeInstances(group, 'tree_palm', buckets.palm, map, gridTo3DFn, dummy)) {
     const n = buckets.palm.length;
     const pTrunk = new THREE.CylinderGeometry(0.08, 0.14, 1.9, 6);
     pTrunk.translate(0, 0.95, 0);
@@ -735,28 +824,290 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     m2.castShadow = true; m2.receiveShadow = true; group.add(m2);
   }
 
+  // Chopped tree stumps
+  if (buckets.stump.length > 0) {
+    const sGeo = new THREE.CylinderGeometry(0.18, 0.24, 0.26, 7);
+    sGeo.translate(0, 0.12, 0);
+    const sInst = new THREE.InstancedMesh(sGeo, MATS.trunk, buckets.stump.length);
+    buckets.stump.forEach((it, idx) => {
+      const p = gridTo3DFn(map, it.x, it.y);
+      dummy.position.set(p.x, p.y - 0.02, p.z);
+      dummy.rotation.set(0, it.rot, 0);
+      dummy.scale.setScalar(it.scaleVar);
+      dummy.updateMatrix();
+      sInst.setMatrixAt(idx, dummy.matrix);
+    });
+    sInst.castShadow = true; sInst.receiveShadow = true; group.add(sInst);
+  }
+
+  // Farm wheat fields (stage 0: plowed soil, 1: green sprouts, 2: growing green wheat, 3: golden ripe!)
+  if (buckets.wheat.length > 0) {
+    const furrowGeo = new THREE.BoxGeometry(1.5, 0.08, 1.25);
+    const furrowMat = new THREE.MeshStandardMaterial({ color: '#6b4d32', roughness: 0.96 });
+    const stalkGeo = new THREE.CylinderGeometry(0.035, 0.045, 0.48, 5);
+    stalkGeo.translate(0, 0.24, 0);
+    const greenMat = new THREE.MeshStandardMaterial({ color: '#6aa336', roughness: 0.86 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: '#dfb844', roughness: 0.84 });
+
+    const fInst = new THREE.InstancedMesh(furrowGeo, furrowMat, buckets.wheat.length);
+    const greenItems = buckets.wheat.filter((w) => w.rawStage === 1 || w.rawStage === 2);
+    const goldItems = buckets.wheat.filter((w) => w.rawStage >= 3);
+
+    buckets.wheat.forEach((it, idx) => {
+      const p = gridTo3DFn(map, it.x, it.y);
+      dummy.position.set(p.x, p.y + 0.03, p.z);
+      dummy.rotation.set(0, 0.52, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      fInst.setMatrixAt(idx, dummy.matrix);
+    });
+    fInst.receiveShadow = true; group.add(fInst);
+
+    const addWheatStalks = (items, mat, hScale) => {
+      if (!items.length) return;
+      const perTile = 6;
+      const im = new THREE.InstancedMesh(stalkGeo, mat, items.length * perTile);
+      items.forEach((it, idx) => {
+        const p = gridTo3DFn(map, it.x, it.y);
+        const hs = it.rawStage === 1 ? 0.35 : hScale;
+        for (let k = 0; k < perTile; k++) {
+          const ox = ((k % 3) - 1) * 0.40;
+          const oz = (Math.floor(k / 3) - 0.5) * 0.42;
+          dummy.position.set(p.x + ox, p.y + 0.04, p.z + oz);
+          dummy.rotation.set(0.05, k * 1.1, -0.05);
+          dummy.scale.set(1, hs, 1);
+          dummy.updateMatrix();
+          im.setMatrixAt(idx * perTile + k, dummy.matrix);
+        }
+      });
+      im.castShadow = true; group.add(im);
+    };
+    addWheatStalks(greenItems, greenMat, 0.68);
+    addWheatStalks(goldItems, goldMat, 1.05);
+  }
+
+  // Geologist mineral prospecting signs!
+  if (buckets.signs.length > 0) {
+    const signColors = {
+      [MINERAL.GOLD]: '#f2c230',
+      [MINERAL.IRON]: '#d87a4a',
+      [MINERAL.COAL]: '#2d3238',
+      [MINERAL.GRANITE]: '#9aa1a8',
+      [MINERAL.WATER]: '#4bb2ec',
+      99: '#8e9296',
+    };
+    const stakeGeo = new THREE.CylinderGeometry(0.025, 0.03, 0.62, 5);
+    stakeGeo.translate(0, 0.31, 0);
+    const badgeGeo = new THREE.OctahedronGeometry(0.14, 0);
+    for (const sg of buckets.signs) {
+      const p = gridTo3DFn(map, sg.x, sg.y);
+      const sc = sg.mineral === 99 ? 0.65 : (0.78 + Math.min(3, sg.size) * 0.16);
+      const stake = new THREE.Mesh(stakeGeo, MATS.timber);
+      stake.position.set(p.x, p.y, p.z);
+      stake.scale.setScalar(sc);
+      stake.castShadow = true;
+      group.add(stake);
+
+      const bMat = new THREE.MeshStandardMaterial({
+        color: signColors[sg.mineral] || '#d0d0d0',
+        roughness: sg.mineral === MINERAL.GOLD ? 0.3 : 0.65,
+        metalness: sg.mineral === MINERAL.GOLD ? 0.7 : 0.15,
+      });
+      const badge = new THREE.Mesh(badgeGeo, bMat);
+      badge.position.set(p.x, p.y + 0.66 * sc, p.z);
+      badge.scale.setScalar(sc);
+      badge.castShadow = true;
+      group.add(badge);
+    }
+  }
+
   return group;
 }
 
-// Create an animated 3D flag with waving cloth banner
+// Shared cloth-wind uniform & shader-driven waving pennant flags pinned strictly at the pole!
+const flagWindUniform = { value: 0 };
+const flagBannerGeo = (() => {
+  const g = new THREE.PlaneGeometry(0.68, 0.38, 12, 4);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i) + 0.34; // shift so hoist edge x=0 attaches flush to the pole!
+    let y = pos.getY(i);
+    const u = x / 0.68; // 0 at pole -> 1 at tail
+    // Gentle medieval pennant taper + swallowtail notch at trailing edge
+    y *= 1.0 - u * 0.18;
+    if (u > 0.78) {
+      const vDist = 1.0 - Math.abs(y) / 0.19;
+      x -= Math.max(0, vDist) * (u - 0.78) * 0.62;
+    }
+    pos.setXYZ(i, x, y, 0);
+  }
+  g.computeVertexNormals();
+  return g;
+})();
+
+const flagPoleGeo = new THREE.CylinderGeometry(0.032, 0.042, 1.42, 6);
+flagPoleGeo.translate(0, 0.71, 0);
+const flagFinialGeo = new THREE.SphereGeometry(0.056, 6, 6);
+const flagCuffGeo = new THREE.TorusGeometry(0.038, 0.011, 5, 8);
+flagCuffGeo.rotateX(Math.PI / 2);
+
+const flagBannerMats = new Map();
+function getWavingBannerMaterial(faction) {
+  if (flagBannerMats.has(faction)) return flagBannerMats.get(faction);
+  const col = faction === 1 ? '#d93832' : '#2d7be8';
+  const mat = new THREE.MeshStandardMaterial({
+    color: col,
+    roughness: 0.68,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = flagWindUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWindTime;`
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        float fPhaseN = modelMatrix[3].x * 1.15 + modelMatrix[3].z * 0.85;
+        float fU = clamp(position.x / 0.68, 0.0, 1.0);
+        float dwdx = cos(uWindTime * 4.8 - fU * 5.2 + fPhaseN) * (-5.2 / 0.68) * 0.088 * fU;
+        objectNormal = normalize(vec3(-dwdx, 0.0, 1.0));`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float fPhase = modelMatrix[3].x * 1.15 + modelMatrix[3].z * 0.85;
+        float pin = smoothstep(0.0, 0.68, position.x);
+        float wMain = sin(uWindTime * 4.8 - pin * 5.2 + fPhase) * 0.088;
+        float wRip  = sin(uWindTime * 8.4 - pin * 10.5 + position.y * 5.5 + fPhase) * 0.024;
+        transformed.z += (wMain + wRip) * pin;
+        transformed.y += sin(uWindTime * 3.1 - pin * 3.4 + fPhase) * 0.022 * pin - pin * pin * 0.032;
+        transformed.x -= abs(wMain) * 0.28 * pin;`
+      );
+  };
+  mat.customProgramCacheKey = () => `flagstead-waving-flag-v1-${faction}`;
+  flagBannerMats.set(faction, mat);
+  return mat;
+}
+
+export function updateFlagWindTime(time) {
+  flagWindUniform.value = time;
+}
+
+// Create an animated 3D flag with waving cloth banner pinned tightly to the pole
 export function createFlagMesh3D(faction) {
   const g = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 1.35, 6), MATS.timber);
-  pole.position.y = 0.675;
+  const pole = new THREE.Mesh(flagPoleGeo, MATS.timber);
   pole.castShadow = true;
   g.add(pole);
 
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.058, 6, 6), MATS.gold);
-  finial.position.y = 1.38;
+  const finial = new THREE.Mesh(flagFinialGeo, MATS.gold);
+  finial.position.y = 1.44;
   g.add(finial);
 
-  const col = faction === 1 ? '#d93832' : '#2d7be8';
-  const bannerMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.72, side: THREE.DoubleSide });
-  const banner = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.34, 0.035), bannerMat);
-  banner.position.set(0.28, 1.15, 0);
+  const cuffTop = new THREE.Mesh(flagCuffGeo, MATS.gold);
+  cuffTop.position.y = 1.33;
+  const cuffBot = new THREE.Mesh(flagCuffGeo, MATS.gold);
+  cuffBot.position.y = 1.01;
+  g.add(cuffTop, cuffBot);
+
+  const banner = new THREE.Mesh(flagBannerGeo, getWavingBannerMaterial(faction));
+  banner.position.set(0.028, 1.17, 0);
   banner.castShadow = true;
   g.add(banner);
   g.userData.banner = banner;
+  return g;
+}
+
+// Lightweight miniature 3D goods meshes shown waiting on flags!
+const goodGeoCache = {
+  log: new THREE.CylinderGeometry(0.065, 0.065, 0.34, 6),
+  plank: new THREE.BoxGeometry(0.32, 0.055, 0.14),
+  stone: new THREE.DodecahedronGeometry(0.115, 0),
+  crate: new THREE.BoxGeometry(0.20, 0.16, 0.20),
+  sack: new THREE.SphereGeometry(0.11, 7, 6),
+  barrel: new THREE.CylinderGeometry(0.085, 0.08, 0.22, 8),
+  ingot: new THREE.BoxGeometry(0.20, 0.075, 0.10),
+  wheat: new THREE.CylinderGeometry(0.04, 0.085, 0.26, 6),
+  fish: new THREE.SphereGeometry(0.10, 6, 5),
+};
+goodGeoCache.log.rotateZ(Math.PI / 2);
+goodGeoCache.sack.scale(0.95, 1.18, 0.95);
+goodGeoCache.fish.scale(1.4, 0.45, 0.65);
+
+const goodMatCache = new Map();
+function getGoodMat(color, metalness = 0.06, roughness = 0.78) {
+  const k = `${color}:${metalness}:${roughness}`;
+  if (goodMatCache.has(k)) return goodMatCache.get(k);
+  const m = new THREE.MeshStandardMaterial({ color, metalness, roughness });
+  goodMatCache.set(k, m);
+  return m;
+}
+
+export function createGoodMesh3D(goodType) {
+  const g = new THREE.Group();
+  if (goodType === GOODS.WOOD) {
+    const m = getGoodMat('#7a4e2b');
+    for (const [y, z] of [[0.065, -0.05], [0.065, 0.05], [0.165, 0]]) {
+      const log = new THREE.Mesh(goodGeoCache.log, m);
+      log.position.set(0, y, z);
+      g.add(log);
+    }
+  } else if (goodType === GOODS.PLANK) {
+    const m = getGoodMat('#bd8a52');
+    for (let k = 0; k < 3; k++) {
+      const p = new THREE.Mesh(goodGeoCache.plank, m);
+      p.position.y = 0.03 + k * 0.06;
+      p.rotation.y = k === 1 ? 0.18 : 0;
+      g.add(p);
+    }
+  } else if (goodType === GOODS.STONE) {
+    const m = new THREE.Mesh(goodGeoCache.stone, getGoodMat('#9ca3aa', 0.02, 0.88));
+    m.position.y = 0.10;
+    g.add(m);
+  } else if (goodType === GOODS.GRAIN) {
+    const m = new THREE.Mesh(goodGeoCache.wheat, getGoodMat('#e5be48', 0.0, 0.85));
+    m.position.y = 0.13;
+    g.add(m);
+  } else if (goodType === GOODS.FLOUR || goodType === GOODS.BREAD || goodType === GOODS.MEAL) {
+    const c = goodType === GOODS.FLOUR ? '#eee6d2' : '#c98842';
+    const m = new THREE.Mesh(goodGeoCache.sack, getGoodMat(c));
+    m.position.y = 0.12;
+    g.add(m);
+  } else if (goodType === GOODS.WATER || goodType === GOODS.BEER) {
+    const c = goodType === GOODS.WATER ? '#3c8fc4' : '#7b4b25';
+    const m = new THREE.Mesh(goodGeoCache.barrel, getGoodMat(c));
+    m.position.y = 0.11;
+    g.add(m);
+  } else if (goodType === GOODS.FISH) {
+    const m = new THREE.Mesh(goodGeoCache.fish, getGoodMat('#70b5d9', 0.25, 0.42));
+    m.position.y = 0.08;
+    g.add(m);
+  } else if (goodType === GOODS.COAL || goodType === GOODS.IRON_ORE || goodType === GOODS.GOLD_ORE) {
+    const c = goodType === GOODS.COAL ? '#2b2f34' : goodType === GOODS.GOLD_ORE ? '#d4a635' : '#8a5c44';
+    const m = new THREE.Mesh(goodGeoCache.stone, getGoodMat(c, goodType === GOODS.GOLD_ORE ? 0.55 : 0.15, 0.72));
+    m.position.y = 0.10;
+    g.add(m);
+  } else if (goodType === GOODS.GOLD || goodType === GOODS.IRON) {
+    const c = goodType === GOODS.GOLD ? '#f0c43c' : '#8b95a0';
+    const m = new THREE.Mesh(goodGeoCache.ingot, getGoodMat(c, 0.78, 0.28));
+    m.position.y = 0.04;
+    g.add(m);
+  } else {
+    const m = new THREE.Mesh(goodGeoCache.crate, getGoodMat(getCargoColor(goodType)));
+    m.position.y = 0.08;
+    g.add(m);
+  }
+  g.traverse((c) => {
+    if (c.isMesh) {
+      c.castShadow = true;
+      c.receiveShadow = true;
+    }
+  });
   return g;
 }
 

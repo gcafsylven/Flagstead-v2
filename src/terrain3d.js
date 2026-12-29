@@ -1,63 +1,39 @@
-// High-resolution continuous 3D diorama terrain, animated ocean shader, draped roads & borders.
+// High-resolution continuous 3D diorama terrain, HD multi-texture grass/soil shader,
+// organic building dirt yards, animated ocean shader, draped roads & borders.
 import * as THREE from 'three';
-import { TERRAIN, getNeighbors } from './constants.js';
-import { ELEV_Y, WATER_LEVEL, CELL_X, CELL_Z, getMapOrigin, gridTo3D, worldToGridFloat, sampleElevationGrid } from './worldMath.js';
+import { BUILDING_DEFS, SITE_TYPE, TERRAIN, getNeighbors } from './constants.js';
+import { ELEV_Y, WATER_LEVEL, CELL_X, CELL_Z, getMapOrigin, gridTo3D, worldToGridFloat, sampleElevationGrid, sampleHeight3D } from './worldMath.js';
 
-const BIOME_COLORS = {
-  [TERRAIN.DEEP_WATER]: new THREE.Color('#1d5678'),
-  [TERRAIN.WATER]: new THREE.Color('#347c96'),
-  [TERRAIN.SAND]: new THREE.Color('#dcc68b'),
-  [TERRAIN.GRASS]: new THREE.Color('#5f9139'),
-  [TERRAIN.MEADOW]: new THREE.Color('#73a443'),
-  [TERRAIN.HIGHLAND]: new THREE.Color('#5b8142'),
-  [TERRAIN.MOUNTAIN]: new THREE.Color('#8c9198'),
-  [TERRAIN.SNOW]: new THREE.Color('#e9eff4'),
-  [TERRAIN.SWAMP]: new THREE.Color('#4f6440'),
-  [TERRAIN.DESERT]: new THREE.Color('#d8b874'),
-  [TERRAIN.DRYLAND]: new THREE.Color('#9ea055'),
-};
+const TERRAIN_TEX_BASE = new URL('../assets/textures/terrain/', import.meta.url).href;
+const texLoader = new THREE.TextureLoader();
 
-function createTerrainDetailTexture() {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#e8e8e8';
-  ctx.fillRect(0, 0, size, size);
-
-  // Subtle organic painterly mottling + micro grass blades for rich matte surface breakup
-  let seed = 1337;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  for (let i = 0; i < 650; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const r = 3 + rand() * 14;
-    const v = Math.round(212 + rand() * 43);
-    ctx.fillStyle = `rgba(${v},${v},${v},0.16)`;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+function loadTiledTex(file, repeat = true) {
+  const t = texLoader.load(`${TERRAIN_TEX_BASE}${file}`);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) {
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
   }
-  for (let i = 0; i < 1600; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const v = Math.round(188 + rand() * 64);
-    ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
-    ctx.fillRect(x, y, 2, 2);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 22);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  t.anisotropy = 8;
+  return t;
 }
 
-function sampleBiomeColor(map, gx, gy, elev, outColor) {
+// Brightness-normalized subtle tint multipliers applied ON TOP of rich HD grass/sand/rock/snow PNG textures
+const BIOME_TINTS = {
+  [TERRAIN.DEEP_WATER]: new THREE.Color('#6a8fa8'),
+  [TERRAIN.WATER]: new THREE.Color('#8ba8b5'),
+  [TERRAIN.SAND]: new THREE.Color('#f7f0dc'),
+  [TERRAIN.GRASS]: new THREE.Color('#f6faee'),
+  [TERRAIN.MEADOW]: new THREE.Color('#fffbe4'),
+  [TERRAIN.HIGHLAND]: new THREE.Color('#e0e8cf'),
+  [TERRAIN.MOUNTAIN]: new THREE.Color('#e6eaef'),
+  [TERRAIN.SNOW]: new THREE.Color('#fbfdff'),
+  [TERRAIN.SWAMP]: new THREE.Color('#b4bd9b'),
+  [TERRAIN.DESERT]: new THREE.Color('#f0dfb2'),
+  [TERRAIN.DRYLAND]: new THREE.Color('#e8e2b2'),
+};
+
+function sampleBiomeData(map, gx, gy, elev, outColor, outWeights) {
   const fx = Math.max(0, Math.min(map.width - 1.001, gx));
   const fy = Math.max(0, Math.min(map.height - 1.001, gy));
   const x0 = Math.floor(fx), y0 = Math.floor(fy);
@@ -65,45 +41,63 @@ function sampleBiomeColor(map, gx, gy, elev, outColor) {
   const y1 = Math.min(map.height - 1, y0 + 1);
   const tx = fx - x0, ty = fy - y0;
 
-  const c00 = BIOME_COLORS[map.terrain[map.idx(x0, y0)]] || BIOME_COLORS[TERRAIN.GRASS];
-  const c10 = BIOME_COLORS[map.terrain[map.idx(x1, y0)]] || BIOME_COLORS[TERRAIN.GRASS];
-  const c01 = BIOME_COLORS[map.terrain[map.idx(x0, y1)]] || BIOME_COLORS[TERRAIN.GRASS];
-  const c11 = BIOME_COLORS[map.terrain[map.idx(x1, y1)]] || BIOME_COLORS[TERRAIN.GRASS];
+  const samples = [
+    [map.terrain[map.idx(x0, y0)], (1 - tx) * (1 - ty)],
+    [map.terrain[map.idx(x1, y0)], tx * (1 - ty)],
+    [map.terrain[map.idx(x0, y1)], (1 - tx) * ty],
+    [map.terrain[map.idx(x1, y1)], tx * ty],
+  ];
 
-  const w00 = (1 - tx) * (1 - ty);
-  const w10 = tx * (1 - ty);
-  const w01 = (1 - tx) * ty;
-  const w11 = tx * ty;
+  let r = 0, g = 0, b = 0;
+  let wGrass = 0, wSand = 0, wRock = 0, wSnow = 0;
 
-  let r = c00.r * w00 + c10.r * w10 + c01.r * w01 + c11.r * w11;
-  let g = c00.g * w00 + c10.g * w10 + c01.g * w01 + c11.g * w11;
-  let b = c00.b * w00 + c10.b * w10 + c01.b * w01 + c11.b * w11;
+  for (const [terr, w] of samples) {
+    const tint = BIOME_TINTS[terr] || BIOME_TINTS[TERRAIN.GRASS];
+    r += tint.r * w;
+    g += tint.g * w;
+    b += tint.b * w;
+    if (terr === TERRAIN.SAND || terr === TERRAIN.DESERT || terr === TERRAIN.WATER || terr === TERRAIN.DEEP_WATER) {
+      wSand += w;
+    } else if (terr === TERRAIN.MOUNTAIN) {
+      wRock += w;
+    } else if (terr === TERRAIN.SNOW) {
+      wSnow += w;
+    } else {
+      wGrass += w;
+    }
+  }
 
-  // Natural subtle organic grass/soil noise + coastal sand darkening + alpine height brightening
-  const n = Math.sin(gx * 0.72 + gy * 0.43) * 0.025 + Math.cos(gx * 1.65 - gy * 1.18) * 0.018;
-  r += n * 0.8;
-  g += n * 1.05;
-  b += n * 0.4;
+  // Organic subtle meadow/sunlight dapple breakup (avoids flat uniform green!)
+  const n1 = Math.sin(gx * 0.42 + gy * 0.29) * 0.04;
+  const n2 = Math.cos(gx * 1.15 - gy * 0.88) * 0.025;
+  r += (n1 + n2) * 0.7;
+  g += (n1 + n2) * 0.95;
+  b += (n1 + n2) * 0.4;
 
   // Wet darkened shoreline band right along water level
   const hWorld = elev * ELEV_Y;
-  if (hWorld > WATER_LEVEL - 0.14 && hWorld < WATER_LEVEL + 0.16) {
-    const wet = 1 - Math.abs(hWorld - WATER_LEVEL) / 0.16;
-    const darken = 1 - Math.max(0, wet) * 0.22;
+  if (hWorld > WATER_LEVEL - 0.16 && hWorld < WATER_LEVEL + 0.18) {
+    const wet = 1 - Math.abs(hWorld - WATER_LEVEL) / 0.18;
+    const darken = 1 - Math.max(0, wet) * 0.26;
     r *= darken; g *= darken; b *= darken;
   }
 
-  // Slight warm sunlit ridge lift on rolling hills
-  const ridge = Math.max(0, Math.min(0.10, (elev - 2.2) * 0.028));
+  // Gentle sunlit ridge lift on higher hills
+  const ridge = Math.max(0, Math.min(0.08, (elev - 2.4) * 0.024));
   outColor.setRGB(
-    Math.max(0, Math.min(1, r + ridge * 0.7)),
-    Math.max(0, Math.min(1, g + ridge * 0.85)),
-    Math.max(0, Math.min(1, b + ridge * 0.55))
+    Math.max(0, Math.min(1.12, r + ridge * 0.8)),
+    Math.max(0, Math.min(1.12, g + ridge * 0.9)),
+    Math.max(0, Math.min(1.12, b + ridge * 0.6))
   );
+
+  const wSum = wGrass + wSand + wRock + wSnow || 1;
+  outWeights[0] = wGrass / wSum;
+  outWeights[1] = wSand / wSum;
+  outWeights[2] = wRock / wSum;
+  outWeights[3] = wSnow / wSum;
 }
 
 export function buildTerrain3D(map) {
-  const { ox, oz } = getMapOrigin(map);
   const segX = Math.max(32, (map.width - 1) * 2);
   const segZ = Math.max(32, (map.height - 1) * 2);
   const worldW = (map.width + 0.5) * CELL_X;
@@ -114,7 +108,9 @@ export function buildTerrain3D(map) {
 
   const posAttr = geo.attributes.position;
   const colors = new Float32Array(posAttr.count * 3);
+  const biomeWeights = new Float32Array(posAttr.count * 4);
   const tmpCol = new THREE.Color();
+  const tmpW = [1, 0, 0, 0];
 
   for (let i = 0; i < posAttr.count; i++) {
     const wx = posAttr.getX(i);
@@ -122,43 +118,116 @@ export function buildTerrain3D(map) {
     const { gx, gy } = worldToGridFloat(map, wx, wz);
     const elev = sampleElevationGrid(map, gx, gy);
     let y = elev * ELEV_Y;
-    // Slight smooth seabed slope so underwater shore depth tints naturally
     if (y < WATER_LEVEL - 0.05) {
       y = Math.min(y, WATER_LEVEL - 0.26 - Math.max(0, WATER_LEVEL - y) * 0.45);
     }
     posAttr.setY(i, y);
 
-    sampleBiomeColor(map, gx, gy, elev, tmpCol);
+    sampleBiomeData(map, gx, gy, elev, tmpCol, tmpW);
     colors[i * 3] = tmpCol.r;
     colors[i * 3 + 1] = tmpCol.g;
     colors[i * 3 + 2] = tmpCol.b;
+    biomeWeights[i * 4] = tmpW[0];
+    biomeWeights[i * 4 + 1] = tmpW[1];
+    biomeWeights[i * 4 + 2] = tmpW[2];
+    biomeWeights[i * 4 + 3] = tmpW[3];
   }
 
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aBiomeWeights', new THREE.BufferAttribute(biomeWeights, 4));
   geo.computeVertexNormals();
 
-  // Subtle slope-driven rock blending on steep hillsides for natural geological texture
+  // Blend in crisp rock_tex.png on steep hillsides & cliffs!
   const normAttr = geo.attributes.normal;
-  const rockCol = new THREE.Color('#7f8387');
   for (let i = 0; i < posAttr.count; i++) {
     const ny = normAttr.getY(i);
     const y = posAttr.getY(i);
-    if (y > WATER_LEVEL + 0.35 && ny < 0.88) {
-      const rockMix = Math.min(0.65, ((0.88 - ny) / 0.28) * 0.72);
-      colors[i * 3] = colors[i * 3] * (1 - rockMix) + rockCol.r * rockMix;
-      colors[i * 3 + 1] = colors[i * 3 + 1] * (1 - rockMix) + rockCol.g * rockMix;
-      colors[i * 3 + 2] = colors[i * 3 + 2] * (1 - rockMix) + rockCol.b * rockMix;
+    if (y > WATER_LEVEL + 0.30 && ny < 0.87) {
+      const rockAdd = Math.min(0.85, ((0.87 - ny) / 0.25) * 0.88);
+      biomeWeights[i * 4] *= (1 - rockAdd);
+      biomeWeights[i * 4 + 1] *= (1 - rockAdd);
+      biomeWeights[i * 4 + 2] += rockAdd;
+      const sum = biomeWeights[i * 4] + biomeWeights[i * 4 + 1] + biomeWeights[i * 4 + 2] + biomeWeights[i * 4 + 3] || 1;
+      biomeWeights[i * 4] /= sum;
+      biomeWeights[i * 4 + 1] /= sum;
+      biomeWeights[i * 4 + 2] /= sum;
+      biomeWeights[i * 4 + 3] /= sum;
     }
   }
-  geo.attributes.color.needsUpdate = true;
+  geo.attributes.aBiomeWeights.needsUpdate = true;
 
-  const detailTex = createTerrainDetailTexture();
+  // Load real seamless HD terrain PNG textures (grass, sand, rock, snow)
+  const grassTex = loadTiledTex('grass.png', true);
+  const sandTex = loadTiledTex('sand_tex.png', true);
+  const rockTex = loadTiledTex('rock_tex.png', true);
+  const snowTex = loadTiledTex('snow_tex.png', true);
+
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    map: detailTex,
-    roughness: 0.92,
+    roughness: 0.90,
     metalness: 0.02,
   });
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uGrassTex = { value: grassTex };
+    shader.uniforms.uSandTex = { value: sandTex };
+    shader.uniforms.uRockTex = { value: rockTex };
+    shader.uniforms.uSnowTex = { value: snowTex };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec4 aBiomeWeights;
+        varying vec3 vTerrainWorldPos;
+        varying vec4 vBiomeW;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vBiomeW = aBiomeWeights;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform sampler2D uGrassTex;
+        uniform sampler2D uSandTex;
+        uniform sampler2D uRockTex;
+        uniform sampler2D uSnowTex;
+        varying vec3 vTerrainWorldPos;
+        varying vec4 vBiomeW;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        vec2 wuv = vTerrainWorldPos.xz * 0.21;
+        // Rotated secondary macro sample breaks up any visible repeating tile seams!
+        mat2 rotM = mat2(0.80, -0.60, 0.60, 0.80);
+        vec2 wuv2 = rotM * (vTerrainWorldPos.xz * 0.085) + vec2(3.7, 1.9);
+        float macroMix = smoothstep(-0.35, 0.55, sin(vTerrainWorldPos.x * 0.11 + vTerrainWorldPos.z * 0.07) * cos(vTerrainWorldPos.z * 0.09 - vTerrainWorldPos.x * 0.05));
+
+        vec3 g1 = texture2D(uGrassTex, wuv).rgb;
+        vec3 g2 = texture2D(uGrassTex, wuv2).rgb;
+        vec3 grassCol = mix(g1, g2, macroMix * 0.38);
+
+        vec3 sandCol = mix(texture2D(uSandTex, wuv * 0.92).rgb, texture2D(uSandTex, wuv2).rgb, 0.30);
+        vec3 rockCol = mix(texture2D(uRockTex, wuv * 0.85).rgb, texture2D(uRockTex, wuv2 * 1.1).rgb, 0.32);
+        vec3 snowCol = texture2D(uSnowTex, wuv * 0.72).rgb;
+
+        vec4 bw = max(vBiomeW, vec4(0.0));
+        float bSum = max(0.001, bw.x + bw.y + bw.z + bw.w);
+        bw /= bSum;
+        vec3 terrainTexCol = grassCol * bw.x + sandCol * bw.y + rockCol * bw.z + snowCol * bw.w;
+
+        // Subtle warm/cool painterly meadow dapple
+        float dapple = 1.0 + sin(vTerrainWorldPos.x * 0.18 + vTerrainWorldPos.z * 0.13) * 0.055;
+        diffuseColor.rgb *= terrainTexCol * dapple;`
+      );
+  };
+  mat.customProgramCacheKey = () => 'flagstead-hd-terrain-v1';
 
   const terrainMesh = new THREE.Mesh(geo, mat);
   terrainMesh.receiveShadow = true;
@@ -168,7 +237,6 @@ export function buildTerrain3D(map) {
   const waterGeo = new THREE.PlaneGeometry(worldW + 110, worldD + 110, 64, 64);
   waterGeo.rotateX(-Math.PI / 2);
 
-  // Bake coarse shore-height texture so water shader knows exact depth/coastline foam
   const depthSize = 128;
   const depthData = new Uint8Array(depthSize * depthSize * 4);
   for (let py = 0; py < depthSize; py++) {
@@ -177,7 +245,6 @@ export function buildTerrain3D(map) {
       const wx = ((px / (depthSize - 1)) - 0.5) * worldW;
       const { gx, gy } = worldToGridFloat(map, wx, wz);
       const h = sampleElevationGrid(map, gx, gy) * ELEV_Y;
-      // 0 = deep ocean, 128 = waterline, 255 = high land
       const enc = Math.max(0, Math.min(255, Math.round(128 + (h - WATER_LEVEL) * 140)));
       const di = (py * depthSize + px) * 4;
       depthData[di] = enc;
@@ -229,25 +296,22 @@ export function buildTerrain3D(map) {
         if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
           encoded = texture2D(uDepthMap, uv).r;
         }
-        float shoreDist = (encoded - 0.5) * 1.85; // ~0 right at waterline, negative in ocean
+        float shoreDist = (encoded - 0.5) * 1.85;
         float shallow = smoothstep(-0.95, 0.02, shoreDist);
 
         vec3 deepCol = vec3(0.08, 0.32, 0.50);
         vec3 shallowCol = vec3(0.18, 0.62, 0.68);
         vec3 col = mix(deepCol, shallowCol, shallow);
 
-        // Dual animated water caustic ripple lines
         float r1 = sin(vWorldPos.x * 1.35 + uTime * 1.2 + vWorldPos.z * 0.65);
         float r2 = cos(vWorldPos.z * 1.55 - uTime * 0.95 + vWorldPos.x * 0.52);
         float shimmer = smoothstep(0.68, 1.0, (r1 * r2) * 0.5 + 0.5);
         col += vec3(0.22, 0.30, 0.34) * shimmer * 0.35;
 
-        // Animated shoreline foam ring
         float foamBand = smoothstep(-0.18, 0.02, shoreDist) * (1.0 - smoothstep(0.03, 0.14, shoreDist));
         float foamWave = 0.6 + 0.4 * sin(shoreDist * 38.0 - uTime * 2.4 + vWorldPos.x * 0.8);
         col = mix(col, vec3(0.92, 0.97, 1.0), clamp(foamBand * foamWave * 0.72, 0.0, 0.85));
 
-        // Subtle warm golden sun specular glint on wave crests
         vec3 nrm = normalize(vec3(cos(vWorldPos.x * 0.8 + uTime) * 0.09, 1.0, sin(vWorldPos.z * 0.9 - uTime * 0.8) * 0.09));
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         vec3 halfVec = normalize(uSunDir + viewDir);
@@ -264,7 +328,6 @@ export function buildTerrain3D(map) {
   waterMesh.position.y = WATER_LEVEL;
   waterMesh.name = 'water';
 
-  // Gentle wooden diorama rim skirts under island perimeter so ocean never shows empty void
   const baseGeo = new THREE.BoxGeometry(worldW + 108, 3.2, worldD + 108);
   const baseMat = new THREE.MeshStandardMaterial({ color: '#14384e', roughness: 0.95 });
   const seaFloor = new THREE.Mesh(baseGeo, baseMat);
@@ -278,7 +341,10 @@ export function buildTerrain3D(map) {
     dispose() {
       geo.dispose();
       mat.dispose();
-      detailTex.dispose();
+      grassTex.dispose();
+      sandTex.dispose();
+      rockTex.dispose();
+      snowTex.dispose();
       waterGeo.dispose();
       waterMat.dispose();
       depthTex.dispose();
@@ -286,6 +352,77 @@ export function buildTerrain3D(map) {
       baseMat.dispose();
     },
   };
+}
+
+// Shared organic dirt yard texture + material (blends every building warmly into surrounding grass!)
+let yardDirtTex = null;
+let yardDirtMat = null;
+function getYardDirtMaterial() {
+  if (!yardDirtMat) {
+    yardDirtTex = loadTiledTex('yard_dirt.png', false);
+    yardDirtMat = new THREE.MeshStandardMaterial({
+      map: yardDirtTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.96,
+      metalness: 0.0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      alphaTest: 0.01,
+    });
+  }
+  return yardDirtMat;
+}
+
+// Visual center offsets matching BUILDING_MODEL_SPECS in models3d.js so dirt yards hug each building footprint!
+const YARD_OFFSETS = {
+  headquarters: { radius: 3.70, back: 0.95, side: -0.35 },
+  fortress:     { radius: 2.85, back: 0.45, side: 0.0 },
+  farm:         { radius: 2.75, back: 0.40, side: 0.0 },
+  storehouse:   { radius: 2.45, back: 0.35, side: 0.0 },
+  pigfarm:      { radius: 2.55, back: 0.35, side: 0.0 },
+  donkeyfarm:   { radius: 2.55, back: 0.35, side: 0.0 },
+};
+
+export function buildBuildingYardsMesh(state) {
+  const group = new THREE.Group();
+  const { map } = state;
+  const mat = getYardDirtMaterial();
+
+  for (const bld of state.buildings.values()) {
+    const def = BUILDING_DEFS[bld.type];
+    const preset = YARD_OFFSETS[bld.type];
+    const radius = preset
+      ? preset.radius
+      : def?.size === SITE_TYPE.LARGE ? 2.75
+        : def?.size === SITE_TYPE.MEDIUM ? 2.28
+          : def?.size === SITE_TYPE.MINE ? 2.08
+            : 1.92;
+    const back = preset?.back || 0;
+    const side = preset?.side || 0;
+
+    const base = gridTo3D(map, bld.x, bld.y);
+    const cx = base.x + (-0.5 * back + 0.866 * side);
+    const cz = base.z + (-0.866 * back - 0.5 * side);
+
+    const w = radius * 2.12;
+    const d = radius * 1.92;
+    const geo = new THREE.PlaneGeometry(w, d, 6, 6);
+    geo.rotateX(-Math.PI / 2);
+
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = cx + pos.getX(i);
+      const vz = cz + pos.getZ(i);
+      const vy = sampleHeight3D(map, vx, vz) + 0.044;
+      pos.setXYZ(i, vx, vy, vz);
+    }
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
 }
 
 // Build smooth elevated 3D road ribbons draped tightly across terrain hills

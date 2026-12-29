@@ -1050,29 +1050,66 @@ export function isTileUnderBuilding(state, x, y) {
   return false;
 }
 
-// Reject any road segment whose midpoint cuts through a building's physical screen footprint
-// (while always allowing clean connections to a building's own SE entrance flag from y >= bld.y + 1).
+// 3D world XZ building center offsets matching BUILDING_MODEL_SPECS in models3d.js
+const BLD_OFFSET_XZ = {
+  headquarters: { back: 0.95, side: -0.35, r: 2.15 },
+  fortress:     { back: 0.45, side: 0.0,   r: 1.62 },
+  farm:         { back: 0.40, side: 0.0,   r: 1.58 },
+  storehouse:   { back: 0.35, side: 0.0,   r: 1.42 },
+  pigfarm:      { back: 0.35, side: 0.0,   r: 1.48 },
+  donkeyfarm:   { back: 0.35, side: 0.0,   r: 1.48 },
+};
+
+function gridToXZLocal(gx, gy) {
+  return { x: (gx + (gy & 1) * 0.5) * 2.15, z: gy * 1.86 };
+}
+
+function getBuildingFootprintXZ(bld) {
+  const base = gridToXZLocal(bld.x, bld.y);
+  const preset = BLD_OFFSET_XZ[bld.type];
+  const def = BUILDING_DEFS[bld.type];
+  const back = preset?.back || 0;
+  const side = preset?.side || 0;
+  const r = preset?.r ?? (
+    def?.size === SITE_TYPE.LARGE ? 1.58
+      : def?.size === SITE_TYPE.MEDIUM ? 1.35
+        : 1.08
+  );
+  return {
+    cx: base.x + (-0.5 * back + 0.866 * side),
+    cz: base.z + (-0.866 * back - 0.5 * side),
+    r,
+  };
+}
+
+function segToPointDistSq(ax, az, bx, bz, px, pz) {
+  const abx = bx - ax, abz = bz - az;
+  const lenSq = abx * abx + abz * abz;
+  const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / lenSq)) : 0;
+  const dx = px - (ax + abx * t);
+  const dz = pz - (az + abz * t);
+  return dx * dx + dz * dz;
+}
+
+// Reject any road segment that passes inside a 3D building's physical footprint radius
+// (while always allowing clean outbound edges from a building's own SE entrance flag!).
 export function doesRoadEdgeCutBuilding(state, ax, ay, bx, by) {
-  const { map } = state;
-  const aIdx = map.idx(ax, ay);
-  const bIdx = map.idx(bx, by);
-  const pa = gridToWorld(ax, ay, map.elevation[aIdx]);
-  const pb = gridToWorld(bx, by, map.elevation[bIdx]);
-  const mx = (pa.wx + pb.wx) * 0.5;
-  const my = (pa.wy + pb.wy) * 0.5;
+  const pa = gridToXZLocal(ax, ay);
+  const pb = gridToXZLocal(bx, by);
 
   for (const bld of state.buildings.values()) {
     if (Math.abs(bld.x - ax) > 3 || Math.abs(bld.y - ay) > 3) continue;
     const se = getSENeighbor(bld.x, bld.y);
     const touchesOwnFlag = (ax === se.x && ay === se.y) || (bx === se.x && by === se.y);
-    if (touchesOwnFlag && ay >= bld.y + 1 && by >= bld.y + 1) continue;
+    if (touchesOwnFlag) {
+      const ox = ax === se.x && ay === se.y ? bx : ax;
+      const oy = ax === se.x && ay === se.y ? by : ay;
+      // Allow leaving the building's SE flag sideways or forward (never curving back behind/into the building!)
+      if (oy >= bld.y + 1 && !(ox === bld.x && oy === bld.y)) continue;
+    }
 
-    const bPos = gridToWorld(bld.x, bld.y, map.elevation[map.idx(bld.x, bld.y)]);
-    const def = BUILDING_DEFS[bld.type];
-    const halfW = bld.type === 'headquarters' ? 46 : def?.size === SITE_TYPE.LARGE ? 30 : def?.size === SITE_TYPE.MEDIUM ? 22 : 18;
-    const topY = bld.type === 'headquarters' ? bPos.wy - 54 : def?.size === SITE_TYPE.LARGE ? bPos.wy - 42 : def?.size === SITE_TYPE.MEDIUM ? bPos.wy - 34 : bPos.wy - 34;
-    const botY = bld.type === 'headquarters' ? bPos.wy + 6 : def?.size === SITE_TYPE.LARGE ? bPos.wy + 5 : def?.size === SITE_TYPE.MEDIUM ? bPos.wy + 4 : bPos.wy + 2;
-    if (mx > bPos.wx - halfW && mx < bPos.wx + halfW && my > topY && my < botY) {
+    const { cx, cz, r } = getBuildingFootprintXZ(bld);
+    if (segToPointDistSq(pa.x, pa.z, pb.x, pb.z, cx, cz) < r * r) {
       return true;
     }
   }
@@ -1122,6 +1159,21 @@ export function evaluateSite(state, x, y, faction) {
 
   if (state.roadVertexCount.get(i) > 0 || hasAdjacentBuilding || roadUnderNewBuilding) {
     return canPlaceFlag ? SITE_TYPE.FLAG : SITE_TYPE.NONE;
+  }
+
+  // Also reject placing a building if any existing road segment cuts through its small 3D footprint center
+  const cXZ = gridToXZLocal(x, y);
+  for (const road of state.roads.values()) {
+    if (!road.path) continue;
+    for (let k = 0; k < road.path.length - 1; k++) {
+      const rp0 = road.path[k], rp1 = road.path[k + 1];
+      if (Math.abs(rp0.x - x) > 2 || Math.abs(rp0.y - y) > 2) continue;
+      const aXZ = gridToXZLocal(rp0.x, rp0.y);
+      const bXZ = gridToXZLocal(rp1.x, rp1.y);
+      if (segToPointDistSq(aXZ.x, aXZ.z, bXZ.x, bXZ.z, cXZ.x, cXZ.z) < 0.92 * 0.92) {
+        return canPlaceFlag ? SITE_TYPE.FLAG : SITE_TYPE.NONE;
+      }
+    }
   }
 
   // Check SE neighbor for building's automatic entrance flag

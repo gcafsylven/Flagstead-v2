@@ -5,18 +5,18 @@ import { hasMatchingMineSign } from './mapGen.js';
 import { diagnoseRoadFailure, findRoadPath } from './pathfinding.js';
 import { buildRoad, callGeologist, demolishBuilding, findHQ, placeBuilding, placeFlag, toggleBuildingPause } from './simulation.js';
 import { createRendererAndLighting } from './lighting3d.js';
-import { buildNatureInstanced, createBuildingMesh3D, createFlagMesh3D, createSettlerMesh3D, getCargoColor, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadBuildingGlbs, tryLoadSkinnedGlb } from './models3d.js';
-import { buildRoadsMesh, buildTerrain3D, buildTerritoryBorderMesh } from './terrain3d.js';
+import { buildNatureInstanced, createBuildingMesh3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadBuildingGlbs, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime } from './models3d.js';
+import { buildBuildingYardsMesh, buildRoadsMesh, buildTerrain3D, buildTerritoryBorderMesh } from './terrain3d.js';
 import { gridTo3D, worldToNearestGrid } from './worldMath.js';
 
 export function createScene3D(container, initialState, callbacks = {}) {
   const scene = new THREE.Scene();
   const { renderer, updateShadowFocus } = createRendererAndLighting(container, scene);
 
-  // Locked Settlers II orthographic isometric camera (zero perspective leaning, no rotation)
-  const ISO_PITCH = 0.72; // ~41° classic isometric elevation
+  // Locked Settlers II orthographic isometric camera tilted ~9° forward for richer 3D diorama depth
+  const ISO_PITCH = 0.56; // ~32° elevation
   const ISO_DIST = 90;
-  const BASE_HALF_H = 14;
+  const BASE_HALF_H = 13.2;
   const initAspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
   const camera = new THREE.OrthographicCamera(
     -BASE_HALF_H * initAspect,
@@ -51,6 +51,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
   let state = initialState;
   let terrainPack = null;
   let natureGroup = null;
+  let yardsGroup = null;
   let roadsGroup = null;
   let bordersGroup = null;
   let sitePadsMesh = null;
@@ -89,7 +90,8 @@ export function createScene3D(container, initialState, callbacks = {}) {
 
   // Preload all Tripo/Blender .glb models cleanly in chunks (4 concurrent requests)
   preloadBuildingGlbs();
-  tryLoadSkinnedGlb('villager', 0.98);
+  preloadTreeGlbs();
+  tryLoadSkinnedGlb('villager', 1.12);
 
   function focusOnHQ() {
     const hq = findHQ(state, FACTION.PLAYER);
@@ -116,6 +118,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
       terrainPack.dispose();
     }
     clearGroup(natureGroup);
+    clearGroup(yardsGroup);
     clearGroup(roadsGroup);
     clearGroup(bordersGroup);
     clearGroup(sitePadsMesh); sitePadsMesh = null;
@@ -133,6 +136,8 @@ export function createScene3D(container, initialState, callbacks = {}) {
     natureGroup = populateNatureMeshes(state.map, buckets, gridTo3D);
     scene.add(natureGroup);
 
+    yardsGroup = buildBuildingYardsMesh(state);
+    scene.add(yardsGroup);
     roadsGroup = buildRoadsMesh(state);
     scene.add(roadsGroup);
     bordersGroup = buildTerritoryBorderMesh(state);
@@ -148,9 +153,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
   function computeNatureHash() {
     const ot = state.map.objectType;
     const os = state.map.objectStage;
+    const sm = state.map.signMineral;
+    const ss = state.map.signSize;
     let h = 0;
-    for (let i = 0; i < ot.length; i += 3) {
-      h = (h * 31 + ot[i] * 7 + os[i]) | 0;
+    for (let i = 0; i < ot.length; i++) {
+      h = (Math.imul(h, 31) + ot[i] * 7 + os[i] * 3 + (sm ? sm[i] * 13 + ss[i] * 5 : 0)) | 0;
     }
     return h;
   }
@@ -310,18 +317,35 @@ export function createScene3D(container, initialState, callbacks = {}) {
       }
     }
 
-    // 2. Flags
+    // 2. Flags (shader-driven waving cloth + waiting 3D goods on flag pads!)
+    updateFlagWindTime(time);
     for (const [id, flag] of state.flags) {
       let mesh = flagMeshes.get(id);
       if (!mesh) {
         mesh = createFlagMesh3D(flag.faction);
         const p = gridTo3D(map, flag.x, flag.y);
         mesh.position.set(p.x, p.y, p.z);
+        mesh.userData.goodsGroup = new THREE.Group();
+        mesh.userData.lastGoodsSig = '';
+        mesh.add(mesh.userData.goodsGroup);
         scene.add(mesh);
         flagMeshes.set(id, mesh);
       }
-      if (mesh.userData.banner) {
-        mesh.userData.banner.rotation.y = Math.sin(time * 4.2 + id * 1.1) * 0.24;
+      const goods = flag.goods || [];
+      const sig = goods.slice(0, 8).map((g) => g.type).join(',');
+      if (sig !== mesh.userData.lastGoodsSig) {
+        mesh.userData.lastGoodsSig = sig;
+        const gg = mesh.userData.goodsGroup;
+        while (gg.children.length > 0) gg.remove(gg.children[0]);
+        const count = Math.min(8, goods.length);
+        for (let gi = 0; gi < count; gi++) {
+          const gm = createGoodMesh3D(goods[gi].type);
+          const ang = (gi / Math.max(1, count)) * Math.PI * 2 + 0.55;
+          const r = gi < 5 ? 0.36 : 0.54;
+          gm.position.set(Math.cos(ang) * r, 0.08, Math.sin(ang) * r * 0.88);
+          gm.rotation.y = ang * 0.7;
+          gg.add(gm);
+        }
       }
     }
     for (const [id, mesh] of flagMeshes) {
@@ -352,12 +376,14 @@ export function createScene3D(container, initialState, callbacks = {}) {
       const isMoving = s.waypoints && s.waypointIdx < s.waypoints.length;
 
       if (mesh.userData.isRigged) {
-        // Compute smooth real-world 3D facing yaw from movement delta (fallback to sim moveAngle)
+        // Compute real-world 3D facing yaw & velocity-locked walk cycle speed (zero foot sliding!)
         let targetYaw = null;
+        let stepDist = 0;
         if (mesh.userData.prevX !== null && mesh.userData.prevZ !== null) {
           const dx = p.x - mesh.userData.prevX;
           const dz = p.z - mesh.userData.prevZ;
-          if (dx * dx + dz * dz > 0.00001) {
+          stepDist = Math.hypot(dx, dz);
+          if (stepDist > 0.003) {
             targetYaw = Math.atan2(dx, dz);
           }
         }
@@ -378,9 +404,22 @@ export function createScene3D(container, initialState, callbacks = {}) {
           mesh.rotation.y = mesh.userData.smoothYaw;
         }
 
+        const instSpeed = dt > 1e-4 ? stepDist / dt : 0;
+        if (isMoving && instSpeed > 0.05) {
+          mesh.userData.smoothSpeed = mesh.userData.smoothSpeed
+            ? mesh.userData.smoothSpeed * 0.72 + instSpeed * 0.28
+            : instSpeed;
+        } else if (!isMoving) {
+          mesh.userData.smoothSpeed = 0;
+        }
+
         const working = s.state === 'outdoor_working' || s.state === 'building';
         const animName = working ? 'Work' : isMoving ? (s.carrying ? 'Carry' : 'Walk') : 'Idle';
-        mesh.userData.setAnim(animName, animName === 'Work' ? 1.15 : isMoving ? 1.18 : 0.85);
+        // Match full 1-second gait stride (2 steps ≈ 1.12 world units) 1:1 with real ground speed!
+        const walkRate = Math.max(0.85, Math.min(4.2, (mesh.userData.smoothSpeed || 3.4) / 1.12));
+        const carryRate = Math.max(0.80, Math.min(4.2, (mesh.userData.smoothSpeed || 3.0) / 1.00));
+        const rate = animName === 'Work' ? 1.15 : animName === 'Carry' ? carryRate : animName === 'Walk' ? walkRate : 0.85;
+        mesh.userData.setAnim(animName, rate);
         if (mesh.userData.cargoMesh) {
           mesh.userData.cargoMesh.visible = !!s.carrying;
         }
@@ -411,11 +450,14 @@ export function createScene3D(container, initialState, callbacks = {}) {
       }
     }
 
-    // 4. Rebuild roads / doorway stubs / borders / nature only when dirty
+    // 4. Rebuild roads / doorway stubs / building dirt yards / borders / nature immediately when dirty
     let usageSum = 0;
     for (const r of state.roads.values()) usageSum += r.isUpgraded ? 1 : 0;
     const roadHash = state.roads.size * 100003 + usageSum * 1009 + state.buildings.size * 31 + state.flags.size;
     if (roadHash !== lastRoadHash) {
+      clearGroup(yardsGroup);
+      yardsGroup = buildBuildingYardsMesh(state);
+      scene.add(yardsGroup);
       clearGroup(roadsGroup);
       roadsGroup = buildRoadsMesh(state);
       scene.add(roadsGroup);
@@ -430,15 +472,13 @@ export function createScene3D(container, initialState, callbacks = {}) {
       lastBorderHash = borderHash;
     }
 
-    if (Math.floor(time * 2) !== Math.floor((time - 0.016) * 2)) {
-      const nh = computeNatureHash();
-      if (nh !== lastNatureHash) {
-        clearGroup(natureGroup);
-        const { buckets } = buildNatureInstanced(state.map);
-        natureGroup = populateNatureMeshes(state.map, buckets, gridTo3D);
-        scene.add(natureGroup);
-        lastNatureHash = nh;
-      }
+    const nh = computeNatureHash();
+    if (nh !== lastNatureHash) {
+      clearGroup(natureGroup);
+      const { buckets } = buildNatureInstanced(state.map);
+      natureGroup = populateNatureMeshes(state.map, buckets, gridTo3D);
+      scene.add(natureGroup);
+      lastNatureHash = nh;
     }
   }
 
@@ -539,30 +579,69 @@ export function createScene3D(container, initialState, callbacks = {}) {
     callbacks.onSelect?.(null);
   }
 
-  // Smooth locked-iso pan (left- or right-drag / touch) & zoom (wheel)
-  let dragging = false;
-  let dragButton = 0;
-  let lastX = 0, lastY = 0, movedDist = 0;
+  // Smooth locked-iso 1-finger/mouse pan & 2-finger pinch-to-zoom (full iPhone & desktop support!)
+  const activePointers = new Map(); // pointerId -> { x, y, button }
+  let movedDist = 0;
+  let wasPinched = false;
+  let primaryButton = 0;
+  let prevPinchDist = 0;
+  let prevPinchMidX = 0;
+  let prevPinchMidY = 0;
   const dom = renderer.domElement;
 
+  const panByPixels = (dx, dy) => {
+    const rect = dom.getBoundingClientRect();
+    const worldPerPx = (2 * BASE_HALF_H / camState.zoom) / Math.max(1, rect.height);
+    camState.target.x -= dx * worldPerPx;
+    camState.target.z -= (dy * worldPerPx) / Math.sin(ISO_PITCH);
+  };
+
   dom.addEventListener('contextmenu', (e) => e.preventDefault());
+  dom.addEventListener('touchstart', (e) => { e.preventDefault(); }, { passive: false });
+  dom.addEventListener('touchmove', (e) => { e.preventDefault(); }, { passive: false });
+
   dom.addEventListener('pointerdown', (e) => {
-    dragging = true;
-    dragButton = e.button;
-    lastX = e.clientX; lastY = e.clientY; movedDist = 0;
+    dom.setPointerCapture?.(e.pointerId);
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button });
+    if (activePointers.size === 1) {
+      movedDist = 0;
+      wasPinched = false;
+      primaryButton = e.button;
+    } else if (activePointers.size === 2) {
+      wasPinched = true;
+      const [p0, p1] = [...activePointers.values()];
+      prevPinchDist = Math.max(10, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+      prevPinchMidX = (p0.x + p1.x) * 0.5;
+      prevPinchMidY = (p0.y + p1.y) * 0.5;
+    }
   });
+
   window.addEventListener('pointermove', (e) => {
-    if (dragging) {
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX; lastY = e.clientY;
-      movedDist += Math.hypot(dx, dy);
-      const rect = dom.getBoundingClientRect();
-      const worldPerPx = (2 * BASE_HALF_H / camState.zoom) / Math.max(1, rect.height);
-      camState.target.x -= dx * worldPerPx;
-      camState.target.z -= (dy * worldPerPx) / Math.sin(ISO_PITCH);
-      applyCamera();
-    } else {
+    if (activePointers.has(e.pointerId)) {
+      const prev = activePointers.get(e.pointerId);
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      prev.x = e.clientX;
+      prev.y = e.clientY;
+
+      if (activePointers.size === 2) {
+        const [p0, p1] = [...activePointers.values()];
+        const dist = Math.max(10, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+        const midX = (p0.x + p1.x) * 0.5;
+        const midY = (p0.y + p1.y) * 0.5;
+        const scale = dist / Math.max(10, prevPinchDist);
+        camState.zoom = Math.max(0.45, Math.min(2.6, camState.zoom * scale));
+        panByPixels(midX - prevPinchMidX, midY - prevPinchMidY);
+        prevPinchDist = dist;
+        prevPinchMidX = midX;
+        prevPinchMidY = midY;
+        applyCamera();
+      } else if (activePointers.size === 1 && !wasPinched) {
+        movedDist += Math.hypot(dx, dy);
+        panByPixels(dx, dy);
+        applyCamera();
+      }
+    } else if (e.pointerType !== 'touch') {
       const v = pickVertex(e.clientX, e.clientY);
       ui.hoverVertex = v;
       if (v) {
@@ -576,15 +655,28 @@ export function createScene3D(container, initialState, callbacks = {}) {
       updateRoadPreview();
     }
   });
-  window.addEventListener('pointerup', (e) => {
-    if (dragging && dragButton === 0 && movedDist < 7 && e.target === dom) {
-      handlePrimaryClick(e.clientX, e.clientY);
+
+  const endPointer = (e) => {
+    if (!activePointers.has(e.pointerId)) return;
+    const wasLast = activePointers.size === 1;
+    activePointers.delete(e.pointerId);
+    if (wasLast) {
+      if (!wasPinched && primaryButton === 0 && movedDist < 9 && e.target === dom) {
+        handlePrimaryClick(e.clientX, e.clientY);
+      }
+      wasPinched = false;
+      movedDist = 0;
+    } else if (activePointers.size === 1) {
+      // Prevent sudden jump when lifting one finger after a pinch
+      prevPinchDist = 0;
     }
-    dragging = false;
-  });
+  };
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
+
   dom.addEventListener('wheel', (e) => {
     e.preventDefault();
-    camState.zoom = Math.max(0.45, Math.min(2.4, camState.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+    camState.zoom = Math.max(0.45, Math.min(2.6, camState.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
     applyCamera();
   }, { passive: false });
 
