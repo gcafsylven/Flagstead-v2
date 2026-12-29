@@ -378,7 +378,7 @@ export function hasLoadedSkinnedGlb(key) {
 // All 14 Blender-authored rigged & animated animals (proportioned slightly smaller to match villagers!)
 export const ANIMAL_MODEL_SPECS = {
   deer:      { height: 0.98, stride: 0.90 },
-  donkey:    { height: 0.86, stride: 0.88 },
+  donkey:    { height: 0.80, stride: 0.88 },
   boar:      { height: 0.54, stride: 0.64 },
   sheep:     { height: 0.62, stride: 0.62 },
   fox:       { height: 0.45, stride: 0.65 },
