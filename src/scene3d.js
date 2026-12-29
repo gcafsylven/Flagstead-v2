@@ -74,33 +74,26 @@ export function createScene3D(container, initialState, callbacks = {}) {
   let lastNatureHash = -1;
   let fishTiles = [];
 
-  // Exact Blender-measured chimney top offsets for ALL chimney buildings (normalized post-scale/rot local coords!)
+  // Visually verified exact Blender chimney-opening coordinates (normalized post-scale/rot local coords!)
   const BUILDING_CHIMNEY_OFFSETS = {
-    headquarters:   { x: 0.64,  y: 3.39, z: -1.35, dark: false },
-    woodcutter:     { x: 0.45,  y: 2.66, z: 0.20,  dark: false },
-    forester:       { x: 0.62,  y: 2.10, z: -0.01, dark: false },
-    quarry:         { x: 0.64,  y: 2.33, z: -0.72, dark: false },
-    well:           { x: 0.20,  y: 2.30, z: -1.12, dark: false },
-    fishery:        { x: -0.03, y: 2.35, z: -0.22, dark: false },
-    hunter:         { x: 0.88,  y: 2.45, z: -0.44, dark: false },
-    barbecue:       { x: -0.20, y: 2.39, z: -0.66, dark: false },
-    barracks:       { x: -0.47, y: 3.01, z: 0.03,  dark: false },
-    house:          { x: 0.25,  y: 2.40, z: -0.41, dark: false },
-    storehouse:     { x: -0.90, y: 3.55, z: -1.52, dark: false },
-    sawmill:        { x: 0.02,  y: 2.84, z: -0.26, dark: false },
-    bakery:         { x: 0.93,  y: 3.06, z: -0.50, dark: false },
-    brewery:        { x: 0.91,  y: 3.04, z: -0.44, dark: false },
-    slaughterhouse: { x: 1.09,  y: 3.03, z: -0.42, dark: false },
-    smelter:        { x: 1.57,  y: 2.95, z: -1.14, dark: true },
-    armory:         { x: 0.90,  y: 3.00, z: -0.86, dark: true },
-    metalworks:     { x: 0.22,  y: 2.84, z: -0.69, dark: true },
-    mint:           { x: -1.32, y: 3.24, z: -0.65, dark: true },
-    school:         { x: -0.20, y: 2.51, z: -0.22, dark: false },
-    guardhouse:     { x: -1.32, y: 3.06, z: 0.40,  dark: false },
-    farm:           { x: -1.55, y: 3.84, z: -0.66, dark: false },
-    pigfarm:        { x: -0.90, y: 3.32, z: -0.69, dark: false },
-    donkeyfarm:     { x: 1.37,  y: 3.59, z: -0.64, dark: false },
-    fortress:       { x: 0.22,  y: 3.37, z: -1.32, dark: false },
+    headquarters:   { x:  0.60, y: 3.66, z: -1.44, dark: false },
+    woodcutter:     { x: -0.51, y: 2.57, z: -0.42, dark: false },
+    forester:       { x:  0.60, y: 2.17, z: -0.01, dark: false },
+    quarry:         { x:  0.57, y: 2.32, z: -0.82, dark: false },
+    well:           { x: -0.77, y: 2.34, z: -1.02, dark: false },
+    fishery:        { x:  0.90, y: 2.41, z: -0.49, dark: false },
+    barbecue:       { x: -0.60, y: 2.61, z: -0.62, dark: false },
+    house:          { x: -0.60, y: 2.43, z: -0.37, dark: false },
+    sawmill:        { x:  1.08, y: 2.95, z: -0.58, dark: false },
+    bakery:         { x:  1.06, y: 2.89, z: -0.54, dark: false },
+    brewery:        { x:  1.09, y: 2.90, z: -0.47, dark: false },
+    slaughterhouse: { x:  1.14, y: 2.94, z: -0.58, dark: false },
+    smelter:        { x: -1.03, y: 3.07, z:  0.24, dark: true },
+    armory:         { x:  0.92, y: 3.04, z: -1.03, dark: true },
+    metalworks:     { x:  0.85, y: 2.86, z: -0.76, dark: true },
+    mint:           { x: -1.25, y: 2.99, z: -0.51, dark: true },
+    farm:           { x:  0.72, y: 3.87, z: -1.85, dark: false },
+    donkeyfarm:     { x:  1.24, y: 3.43, z: -0.66, dark: false },
   };
   const demolishFireGroup = new THREE.Group();
   scene.add(demolishFireGroup);
@@ -397,6 +390,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({ color: '#4cf074', transparent: true, opacity: 0.34, depthWrite: false });
     sitePadsMesh = new THREE.InstancedMesh(geo, mat, pts.length);
+    sitePadsMesh.frustumCulled = false;
     const dummy = new THREE.Object3D();
     pts.forEach((p, idx) => {
       dummy.position.set(p.x, p.y, p.z);
@@ -817,7 +811,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
       if ((s.workSub === 'chop' || s.workSub === 'quarry') && s.targetX !== undefined && (s.state === 'outdoor_working' || s.state === 'outdoor_going')) {
         const tp = gridTo3D(map, s.targetX, s.targetY);
         const dToTgt = Math.hypot(wx - tp.x, wz - tp.z);
-        const standoff = s.workSub === 'chop' ? 0.84 : 0.78;
+        const standoff = s.workSub === 'chop' ? 0.88 : 1.24;
         if (s.state === 'outdoor_working' || dToTgt < standoff) {
           const homeBld = s.homeBuildingId ? state.buildings.get(s.homeBuildingId) : null;
           let dirX = homeBld ? (gridTo3D(map, homeBld.x, homeBld.y).x - tp.x) : 0;
@@ -850,7 +844,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
         const hb = state.buildings.get(s.homeBuildingId);
         if (hb) {
           const hp = gridTo3D(map, hb.x, hb.y);
-          forcedYaw = Math.atan2((hp.x + 0.55) - wx, (hp.z + 0.30) - wz);
+          // Snap worker right beside WellCrank handle tip (+0.225, 0.941, +1.634) facing the well shaft!
+          wx = hp.x + 0.32;
+          wz = hp.z + 1.66;
+          wy = sampleHeight3D(map, wx, wz);
+          forcedYaw = Math.atan2((hp.x - 0.35) - wx, (hp.z + 1.72) - wz);
         }
       }
 

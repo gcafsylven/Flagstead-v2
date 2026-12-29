@@ -8,13 +8,23 @@ import { findHQ, sendSettlerHome, setSettlerPath, spawnSettler } from './shared.
 import { addEffect, allocId, emitSound, pushNotification } from './state.js';
 import { getUnlockedSet } from '../unlocks.js';
 
-const BUILD_PERIMETER_SPOTS = [
-  [-0.58, 0.42],
-  [0.58, 0.42],
-  [0.62, -0.22],
-  [-0.62, -0.22],
-  [0.05, 0.56],
+export const BUILD_PERIMETER_SPOTS = [
+  [-0.78,  0.58], // front-left
+  [ 0.04,  0.76], // front-center
+  [ 0.80,  0.56], // front-right
+  [ 0.84, -0.34], // right-back
+  [ 0.00, -0.68], // back-center
+  [-0.82, -0.34], // left-back
 ];
+
+function worldOffsetToGrid(bx, by, dxWorld, dzWorld) {
+  const gy = by + dzWorld / 1.86;
+  const baseShift = (by & 1) * 0.5;
+  const y0 = Math.floor(gy);
+  const ty = gy - y0;
+  const targetShift = ((y0 & 1) * 0.5) * (1 - ty) + (((y0 + 1) & 1) * 0.5) * ty;
+  return { x: bx + dxWorld / 2.15 + baseShift - targetShift, y: gy };
+}
 
 export function getBuildingDoorPoint(state, bld) {
   const flag = bld.flagId ? state.flags.get(bld.flagId) : null;
@@ -232,13 +242,14 @@ export function updateBuildings(state, dt) {
           }
           if (flag.goods.length < 8) {
             b.workTimer += dt;
-            if (b.workTimer >= 2.2) {
+            if (b.workTimer >= 5.0) {
               b.workTimer = 0;
               const door = getBuildingDoorPoint(state, b);
               ww.x = door.x;
               ww.y = door.y;
-              ww.targetX = b.x + 0.50;
-              ww.targetY = b.y + 0.24;
+              const crankSpot = worldOffsetToGrid(b.x, b.y, 0.32, 1.66);
+              ww.targetX = crankSpot.x;
+              ww.targetY = crankSpot.y;
               ww.workSub = 'draw_water';
               setSettlerPath(ww, [{ x: ww.targetX, y: ww.targetY }]);
               ww.state = 'outdoor_going';
@@ -255,16 +266,20 @@ export function updateBuildings(state, dt) {
             continue;
           }
           if ((b.inputStock[GOODS.WOOD] || 0) >= 1 && flag.goods.length < 8) {
-            b.inputStock[GOODS.WOOD]--;
-            const door = getBuildingDoorPoint(state, b);
-            carp.x = door.x;
-            carp.y = door.y;
-            carp.targetX = b.x + 0.56;
-            carp.targetY = b.y + 0.44;
-            carp.workSub = 'saw';
-            setSettlerPath(carp, [{ x: carp.targetX, y: carp.targetY }]);
-            carp.state = 'outdoor_going';
-            b.isWorking = true;
+            b.workTimer += dt;
+            if (b.workTimer >= 3.2) {
+              b.workTimer = 0;
+              b.inputStock[GOODS.WOOD]--;
+              const door = getBuildingDoorPoint(state, b);
+              carp.x = door.x;
+              carp.y = door.y;
+              carp.targetX = b.x + 0.56;
+              carp.targetY = b.y + 0.44;
+              carp.workSub = 'saw';
+              setSettlerPath(carp, [{ x: carp.targetX, y: carp.targetY }]);
+              carp.state = 'outdoor_going';
+              b.isWorking = true;
+            }
           }
           continue;
         }

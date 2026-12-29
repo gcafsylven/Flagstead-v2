@@ -322,7 +322,7 @@ function runTests() {
     isStag: true,
     colorVariant: 0,
   });
-  for (let step = 0; step < 450; step++) {
+  for (let step = 0; step < 800; step++) {
     huntState.wildlifeSpawnTimer = 0;
     stepSimulation(huntState, 0.1);
   }
@@ -429,7 +429,7 @@ function runTests() {
     }
   }
   assert.ok(tsBld && farmBld, 'Should place Toolsmith and Farm');
-  for (let step = 0; step < 700; step++) stepSimulation(econState, 0.1);
+  for (let step = 0; step < 1000; step++) stepSimulation(econState, 0.1);
   assert.equal(tsBld.state, 'active', 'Toolsmith should finish building');
   assert.equal(farmBld.state, 'active', 'Farm should finish building');
   assert.equal(econState.stats.produced[FACTION.PLAYER][GOODS.TOOL_PICKAXE], 0, 'Toolsmith must NOT craft tools while order queue is empty');
@@ -439,7 +439,7 @@ function runTests() {
   enqueueToolOrder(econState, tsBld.id, FACTION.PLAYER, GOODS.TOOL_PICKAXE);
   dequeueToolOrder(econState, tsBld.id, FACTION.PLAYER, GOODS.TOOL_PICKAXE);
   assert.equal(tsBld.toolQueue.length, 1, 'Toolsmith queue should have 1 Pickaxe');
-  for (let step = 0; step < 1100; step++) stepSimulation(econState, 0.1);
+  for (let step = 0; step < 1450; step++) stepSimulation(econState, 0.1);
   assert.equal(econState.stats.produced[FACTION.PLAYER][GOODS.TOOL_PICKAXE], 1, 'Toolsmith should craft the exact queued Pickaxe');
   assert.equal(tsBld.toolQueue.length, 0, 'Toolsmith queue should empty after completing order');
 
@@ -680,7 +680,7 @@ function runTests() {
   const rHQ = findHQ(rState, FACTION.PLAYER);
   const rHQFlag = rState.flags.get(rHQ.flagId);
   // Ensure clean test meadow just south of HQ flag
-  for (let ty = rHQFlag.y; ty <= rHQFlag.y + 6; ty++) {
+  for (let ty = rHQFlag.y; ty <= rHQFlag.y + 7; ty++) {
     for (let tx = rHQFlag.x - 5; tx <= rHQFlag.x + 5; tx++) {
       const ti = rState.map.idx(tx, ty);
       rState.map.objectType[ti] = OBJECT_TYPE.NONE;
@@ -688,7 +688,7 @@ function runTests() {
       rState.map.elevation[ti] = 2.5;
     }
   }
-  const stemRes = buildRoad(rState, rHQFlag.id, [{ x: rHQFlag.x, y: rHQFlag.y }, { x: rHQFlag.x, y: rHQFlag.y + 1 }, { x: rHQFlag.x, y: rHQFlag.y + 2 }], FACTION.PLAYER);
+  const stemRes = buildRoad(rState, rHQFlag.id, [{ x: rHQFlag.x, y: rHQFlag.y }, { x: rHQFlag.x, y: rHQFlag.y + 1 }, { x: rHQFlag.x, y: rHQFlag.y + 2 }, { x: rHQFlag.x, y: rHQFlag.y + 3 }], FACTION.PLAYER);
   assert.ok(stemRes.ok, 'Stem road south from HQ should build');
   const stemFlag = rState.flags.get(stemRes.endFlagId);
 
@@ -917,7 +917,7 @@ function runTests() {
   assert.equal(isTileUnderBuilding(slowRoadState, srHQ.x + 1, srHQ.y), true, 'HQ East wall tile must be blocked from roads');
   assert.equal(doesRoadEdgeCutBuilding(slowRoadState, srHQ.x - 1, srHQ.y - 1, srHQ.x + 1, srHQ.y - 1), true, 'Road edge across HQ roof must be blocked');
 
-  // Verify forgiving tight-space road routing: Well SW of HQ must NOT force a huge detour around East of HQ
+  // Verify HQ's full 3D castle walls & turrets strictly block tiles/roads while outward SE flag exits work
   const tightState = createGameState(sandboxScenario);
   const tHQ = findHQ(tightState, FACTION.PLAYER);
   const tHQFlag = tightState.flags.get(tHQ.flagId);
@@ -929,19 +929,29 @@ function runTests() {
       if (!tightState.buildingAt.has(ti)) tightState.map.objectType[ti] = OBJECT_TYPE.NONE;
     }
   };
-  for (let dy = -2; dy <= 3; dy++) {
-    for (let dx = -4; dx <= 2; dx++) clearTile(tHQ.x + dx, tHQ.y + dy);
+  for (let dy = -3; dy <= 3; dy++) {
+    for (let dx = -5; dx <= 4; dx++) clearTile(tHQ.x + dx, tHQ.y + dy);
   }
-  const wellRes = placeBuilding(tightState, 'well', tHQ.x - 3, tHQ.y + 1, FACTION.PLAYER);
-  assert.equal(wellRes.ok, true, `Should place test well SW of HQ: ${wellRes.reason || 'ok'}`);
-  const tightTargetX = tHQ.x - 2;
-  const tightTargetY = tHQ.y - 1;
+  const hqShift = (tHQ.y & 1) * 0.5;
+  assert.equal(isTileUnderBuilding(tightState, tHQ.x - 1, tHQ.y), true, 'HQ W wall tile must be blocked');
+  assert.equal(isTileUnderBuilding(tightState, tHQ.x + 1, tHQ.y), true, 'HQ E wall tile must be blocked');
+  assert.equal(isTileUnderBuilding(tightState, tHQ.x - 1 + (tHQ.y & 1), tHQ.y + 1), true, 'HQ SW turret tile must be blocked');
+  assert.equal(doesRoadEdgeCutBuilding(tightState, tHQFlag.x, tHQFlag.y, tHQ.x + 1, tHQ.y), true, 'HQ flag -> E wall edge must be blocked');
+  assert.equal(doesRoadEdgeCutBuilding(tightState, tHQFlag.x, tHQFlag.y, tHQFlag.x - 1, tHQFlag.y), true, 'HQ flag -> SW wall edge must be blocked');
+  assert.equal(doesRoadEdgeCutBuilding(tightState, tHQFlag.x, tHQFlag.y, tHQFlag.x + 1, tHQFlag.y), false, 'HQ flag -> East outward edge must be allowed');
+  const wellRes = placeBuilding(tightState, 'well', tHQ.x - 4, tHQ.y + 2, FACTION.PLAYER);
+  assert.equal(wellRes.ok, true, `Should place test well clear of HQ walls: ${wellRes.reason || 'ok'}`);
+  const tightTargetX = tHQ.x - 3 + Math.round(hqShift);
+  const tightTargetY = tHQ.y + 2;
   const tightPath = findRoadPath(tightState, tHQFlag.x, tHQFlag.y, tightTargetX, tightTargetY, FACTION.PLAYER);
-  assert.ok(tightPath, 'Should find a road path threading between Well and HQ');
-  assert.ok(
-    tightPath.length <= 7,
-    `Tight-corridor road between Well and HQ must stay short (<=7 steps), got ${tightPath.length}`
-  );
+  assert.ok(tightPath, 'Should find a road path skirting outside HQ castle walls');
+  for (let i = 0; i < tightPath.length - 1; i++) {
+    assert.equal(
+      doesRoadEdgeCutBuilding(tightState, tightPath[i].x, tightPath[i].y, tightPath[i + 1].x, tightPath[i + 1].y),
+      false,
+      'Road path around HQ must never cross HQ walls'
+    );
+  }
 
   // Verify returning carpenters walk back along connected roads instead of cutting straight across grass!
   const carpState = createGameState(sandboxScenario);

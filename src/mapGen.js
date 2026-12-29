@@ -1080,12 +1080,17 @@ export function isTileUnderBuilding(state, x, y) {
     }
   }
 
-  // 3. Reject any tile physically inside a nearby building's 3D XZ footprint circle (except its SE entrance flag)
+  // 3. Reject any tile physically inside a nearby building's 3D XZ footprint (exact AABB for HQ castle walls!)
   const p = gridToXZLocal(x, y);
   for (const bld of state.buildings.values()) {
-    if (Math.abs(bld.x - x) > 3 || Math.abs(bld.y - y) > 3) continue;
+    if (Math.abs(bld.x - x) > 4 || Math.abs(bld.y - y) > 4) continue;
     const se = getSENeighbor(bld.x, bld.y);
     if (x === se.x && y === se.y) continue;
+    if (bld.type === 'headquarters') {
+      const bb = getHQAABB(bld);
+      if (p.x >= bb.minX && p.x <= bb.maxX && p.z >= bb.minZ && p.z <= bb.maxZ) return true;
+      continue;
+    }
     const { cx, cz, r } = getBuildingFootprintXZ(bld);
     const rr = r - 0.12;
     const dx = p.x - cx;
@@ -1096,9 +1101,53 @@ export function isTileUnderBuilding(state, x, y) {
   return false;
 }
 
+// Strict 3D world-space AABB for headquarters.glb castle walls & turrets relative to gridToXZLocal(bld.x, bld.y)
+const HQ_AABB_REL = { minX: -3.75, maxX: 2.85, minZ: -3.55, maxZ: 2.15 };
+
+function getHQAABB(bld) {
+  const base = gridToXZLocal(bld.x, bld.y);
+  return {
+    minX: base.x + HQ_AABB_REL.minX,
+    maxX: base.x + HQ_AABB_REL.maxX,
+    minZ: base.z + HQ_AABB_REL.minZ,
+    maxZ: base.z + HQ_AABB_REL.maxZ,
+  };
+}
+
+function pointInAABB(px, pz, bb) {
+  return px >= bb.minX && px <= bb.maxX && pz >= bb.minZ && pz <= bb.maxZ;
+}
+
+// Liang-Barsky segment-vs-AABB intersection test
+function segIntersectsAABB(ax, az, bx, bz, bb) {
+  let t0 = 0, t1 = 1;
+  const dx = bx - ax, dz = bz - az;
+  const checks = [
+    [-dx, ax - bb.minX],
+    [ dx, bb.maxX - ax],
+    [-dz, az - bb.minZ],
+    [ dz, bb.maxZ - az],
+  ];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-8) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
 // 3D world XZ building center offsets matching BUILDING_MODEL_SPECS in models3d.js
 const BLD_OFFSET_XZ = {
-  headquarters: { back: 0.95, side: -0.35, r: 2.40 },
+  headquarters: { back: 0.95, side: -0.35, r: 3.10 },
   fortress:     { back: 0.45, side: 0.0,   r: 1.72 },
   farm:         { back: 0.40, side: 0.0,   r: 1.65 },
   storehouse:   { back: 0.35, side: 0.0,   r: 1.48 },
@@ -1137,17 +1186,38 @@ function segToPointDistSq(ax, az, bx, bz, px, pz) {
   return dx * dx + dz * dz;
 }
 
-// Reject any road segment that passes inside a 3D building's physical footprint radius
-// (while always allowing clean outward exits from a building's own SE entrance flag!).
+// Reject any road segment that passes inside a 3D building's physical footprint
+// (strictly enforcing HQ's full 3D castle AABB while allowing clean outward exits from its SE flag!).
 export function doesRoadEdgeCutBuilding(state, ax, ay, bx, by) {
   const pa = gridToXZLocal(ax, ay);
   const pb = gridToXZLocal(bx, by);
 
   for (const bld of state.buildings.values()) {
-    if (Math.abs(bld.x - ax) > 4 || Math.abs(bld.y - ay) > 4) continue;
+    if (Math.abs(bld.x - ax) > 5 || Math.abs(bld.y - ay) > 5) continue;
     const { cx, cz, r } = getBuildingFootprintXZ(bld);
     const se = getSENeighbor(bld.x, bld.y);
     const touchesOwnFlag = (ax === se.x && ay === se.y) || (bx === se.x && by === se.y);
+
+    if (bld.type === 'headquarters') {
+      const bb = getHQAABB(bld);
+      if (touchesOwnFlag) {
+        const ox = ax === se.x && ay === se.y ? bx : ax;
+        const oy = ax === se.x && ay === se.y ? by : ay;
+        const seXZ = gridToXZLocal(se.x, se.y);
+        const oXZ = gridToXZLocal(ox, oy);
+        if (pointInAABB(oXZ.x, oXZ.z, bb)) return true;
+        const fx = seXZ.x - cx, fz = seXZ.z - cz;
+        const ex = oXZ.x - seXZ.x, ez = oXZ.z - seXZ.z;
+        // Require road leaving HQ's entrance flag to exit strictly outward/forward (never across HQ walls!)
+        if (ex * fx + ez * fz <= 0.05 || oXZ.z < seXZ.z - 0.1 || oXZ.x < seXZ.x - 1.2) return true;
+        continue;
+      }
+      if (pointInAABB(pa.x, pa.z, bb) || pointInAABB(pb.x, pb.z, bb) || segIntersectsAABB(pa.x, pa.z, pb.x, pb.z, bb)) {
+        return true;
+      }
+      continue;
+    }
+
     if (touchesOwnFlag) {
       const ox = ax === se.x && ay === se.y ? bx : ax;
       const oy = ax === se.x && ay === se.y ? by : ay;
@@ -1155,7 +1225,7 @@ export function doesRoadEdgeCutBuilding(state, ax, ay, bx, by) {
       const oXZ = gridToXZLocal(ox, oy);
       const fx = seXZ.x - cx, fz = seXZ.z - cz;
       const ex = oXZ.x - seXZ.x, ez = oXZ.z - seXZ.z;
-      // Only allow edges leaving SE flag outward away from the building center (never cutting across HQ walls!)
+      // Only allow edges leaving SE flag outward away from the building center
       if (ex * fx + ez * fz > -0.15 && !(ox === bld.x && oy === bld.y)) continue;
     }
 

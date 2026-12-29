@@ -251,6 +251,7 @@ export function findGridPath(state, startX, startY, endX, endY, opts = {}) {
       const ni = map.idx(nb.x, nb.y);
       if (ni !== endIdx) {
         if (!isPassableLand(map, nb.x, nb.y)) continue;
+        if (map.objectType[ni] === OBJECT_TYPE.GRANITE) continue;
         if (!allowEnemy && faction !== undefined && map.owner[ni] !== faction && map.owner[ni] !== -1) continue;
         if (state.buildingAt.has(ni)) continue;
       } else {

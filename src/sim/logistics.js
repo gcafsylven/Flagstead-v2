@@ -2,6 +2,7 @@
 
 import { BUILDING_DEFS, FACTION, FOOD_GOODS, GOODS, RAW_PROTEIN_GOODS, ROLE_TOOL_MAP, SOLDIER_RANKS } from '../constants.js';
 import { expandFlagPathToWaypoints, findFlagPath } from '../pathfinding.js';
+import { BUILD_PERIMETER_SPOTS } from './buildings.js';
 import { findHQ, findNearestConnectedStorehouse, spawnSettler, takeHQAdult } from './shared.js';
 import { addEffect, allocId, createSoldier, emitSound, pushNotification } from './state.js';
 
@@ -152,13 +153,16 @@ export function runEconomyDispatch(state, faction) {
           const builderGender = takeHQAdult(state, faction, null, 'builder');
           if (builderGender) {
             const wps = expandFlagPathToWaypoints(state, fPath);
-            wps.push({ x: b.x, y: b.y });
+            const [bxOff, byOff] = BUILD_PERIMETER_SPOTS[0];
+            wps.push({ x: b.x + bxOff, y: b.y + byOff });
             const builder = spawnSettler(state, 'builder', faction, store.x, store.y, {
               gender: builderGender,
               homeBuildingId: store.id,
               targetBuildingId: b.id,
               waypoints: wps,
               state: 'walking_to_build',
+              buildSpotIdx: 0,
+              buildSpotTimer: 2.4,
               speed: 2.0,
               exitDelay: reserveStorehouseExitDelay(state, store, 0.95),
             });

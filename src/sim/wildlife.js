@@ -15,7 +15,7 @@ export function updateNatureGrowth(state) {
   for (let i = 0; i < map.objectType.length; i++) {
     const obj = map.objectType[i];
     if (isTree(obj) && map.objectStage[i] < 3) {
-      if (Math.random() < 0.35) {
+      if (Math.random() < 0.06) {
         map.objectStage[i]++;
       }
     } else if (obj === OBJECT_TYPE.WHEAT && map.objectStage[i] >= 1 && map.objectStage[i] < 3) {

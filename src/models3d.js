@@ -1074,6 +1074,87 @@ function getTreeMulchMaterial() {
   return treeMulchMatCache;
 }
 
+// Terrain-conforming merged mulch/contact-shadow mesh (1 draw call, zero hillside cut-offs or floating!)
+function buildConformingMulchMesh(map, items, gridTo3DFn, mat, scaleFn) {
+  const seg = 3;
+  const side = seg + 1;
+  const vertsPerItem = side * side;
+  const trisPerItem = seg * seg * 2;
+  const positions = new Float32Array(items.length * vertsPerItem * 3);
+  const uvs = new Float32Array(items.length * vertsPerItem * 2);
+  const indices = new Uint32Array(items.length * trisPerItem * 3);
+
+  const halfW = 1.18;
+  const halfD = 1.08;
+  let vi = 0;
+  let uvi = 0;
+  let ii = 0;
+
+  for (let idx = 0; idx < items.length; idx++) {
+    const it = items[idx];
+    const p = gridTo3DFn(map, it.x, it.y);
+    const cx = p.x + (it.jx || 0);
+    const cz = p.z + (it.jz || 0);
+    const s = scaleFn(it);
+    const cosR = Math.cos(it.rot || 0);
+    const sinR = Math.sin(it.rot || 0);
+    const vBase = idx * vertsPerItem;
+
+    for (let rz = 0; rz < side; rz++) {
+      const v = rz / seg;
+      const lz = (v * 2 - 1) * halfD * s * 1.02;
+      for (let rx = 0; rx < side; rx++) {
+        const u = rx / seg;
+        const lx = (u * 2 - 1) * halfW * s * 1.12;
+        const vx = cx + lx * cosR - lz * sinR;
+        const vz = cz + lx * sinR + lz * cosR;
+        const vy = sampleHeight3D(map, vx, vz) + 0.044;
+        positions[vi++] = vx;
+        positions[vi++] = vy;
+        positions[vi++] = vz;
+        uvs[uvi++] = u;
+        uvs[uvi++] = v;
+      }
+    }
+    for (let rz = 0; rz < seg; rz++) {
+      for (let rx = 0; rx < seg; rx++) {
+        const a = vBase + rz * side + rx;
+        const b = a + 1;
+        const c = a + side;
+        const d = c + 1;
+        indices[ii++] = a; indices[ii++] = c; indices[ii++] = b;
+        indices[ii++] = b; indices[ii++] = c; indices[ii++] = d;
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+// Module-cached granite rock textures & materials (prevents reload churn & flickering!)
+let cachedGraniteMats = null;
+function getGraniteMaterials() {
+  if (cachedGraniteMats) return cachedGraniteMats;
+  const rockTex = new THREE.TextureLoader().load(new URL(`../assets/textures/terrain/rock_tex.png?v=${ASSET_VERSION}`, import.meta.url).href);
+  rockTex.colorSpace = THREE.SRGBColorSpace;
+  rockTex.wrapS = THREE.RepeatWrapping;
+  rockTex.wrapT = THREE.RepeatWrapping;
+  rockTex.repeat.set(2.4, 2.4);
+  cachedGraniteMats = {
+    light: new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.10, color: '#ced3da', roughness: 0.90, metalness: 0.04, flatShading: true }),
+    dark:  new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.10, color: '#9aa2ab', roughness: 0.92, metalness: 0.04, flatShading: true }),
+  };
+  return cachedGraniteMats;
+}
+
 function addGlbTreeInstances(group, key, items, map, gridTo3DFn, dummy) {
   const cached = glbCache.get(key);
   if (!cached || !items.length) return false;
@@ -1100,6 +1181,7 @@ function addGlbTreeInstances(group, key, items, map, gridTo3DFn, dummy) {
     const im = new THREE.InstancedMesh(m.geo, m.mat, n);
     im.castShadow = true;
     im.receiveShadow = true;
+    im.frustumCulled = false;
     group.add(im);
     return im;
   });
@@ -1134,20 +1216,16 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
   const autumnDry = filterDry(buckets.autumn);
   const palmDry = filterDry(buckets.palm);
 
-  // Organic dirt mulch, fallen leaves & soft contact shadows under all trees
+  // Terrain-conforming organic dirt mulch, fallen leaves & soft contact shadows under all trees
   const allTrees = [...pineDry, ...oakDry, ...birchDry, ...autumnDry, ...palmDry];
   if (allTrees.length > 0) {
-    const shInst = new THREE.InstancedMesh(treeMulchGeo, getTreeMulchMaterial(), allTrees.length);
-    allTrees.forEach((it, idx) => {
-      const p = gridTo3DFn(map, it.x, it.y);
-      const s = (it.stage === 1 ? 0.48 : it.stage === 2 ? 0.78 : 1.04) * it.scaleVar;
-      dummy.position.set(p.x + it.jx, p.y + 0.036, p.z + it.jz);
-      dummy.rotation.set(0, it.rot, 0);
-      dummy.scale.set(s * 1.12, 1, s * 1.02);
-      dummy.updateMatrix();
-      shInst.setMatrixAt(idx, dummy.matrix);
-    });
-    group.add(shInst);
+    group.add(buildConformingMulchMesh(
+      map,
+      allTrees,
+      gridTo3DFn,
+      getTreeMulchMaterial(),
+      (it) => (it.stage === 1 ? 0.48 : it.stage === 2 ? 0.78 : 1.04) * it.scaleVar
+    ));
   }
 
   // Shared tree trunk & sculpted cone/sphere geometries (fallback until Tripo tree GLBs are added)
@@ -1175,7 +1253,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       c2.setMatrixAt(idx, dummy.matrix);
       c3.setMatrixAt(idx, dummy.matrix);
     });
-    for (const m of [tInst, c1, c2, c3]) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
+    for (const m of [tInst, c1, c2, c3]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; group.add(m); }
   }
 
   const decCluster = (key, items, foliageMat, heightMul = 1.0, spread = 1.0) => {
@@ -1211,8 +1289,8 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
         puffInsts[pi].setMatrixAt(idx, dummy.matrix);
       });
     });
-    tInst.castShadow = true; tInst.receiveShadow = true; group.add(tInst);
-    puffInsts.forEach((m) => { m.castShadow = true; m.receiveShadow = true; group.add(m); });
+    tInst.castShadow = true; tInst.receiveShadow = true; tInst.frustumCulled = false; group.add(tInst);
+    puffInsts.forEach((m) => { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; group.add(m); });
   };
 
   decCluster('tree_oak', oakDry, MATS.oakFoliage, 0.96, 1.12);
@@ -1237,7 +1315,8 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       tInst.setMatrixAt(idx, dummy.matrix);
       fInst.setMatrixAt(idx, dummy.matrix);
     });
-    tInst.castShadow = true; fInst.castShadow = true;
+    tInst.castShadow = true; tInst.frustumCulled = false;
+    fInst.castShadow = true; fInst.frustumCulled = false;
     group.add(tInst, fInst);
   }
 
@@ -1277,15 +1356,15 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
         });
       }
     });
-    b1.castShadow = true; b1.receiveShadow = true; group.add(b1);
-    b2.castShadow = true; b2.receiveShadow = true; group.add(b2);
-    if (b3) group.add(b3);
+    b1.castShadow = true; b1.receiveShadow = true; b1.frustumCulled = false; group.add(b1);
+    b2.castShadow = true; b2.receiveShadow = true; b2.frustumCulled = false; group.add(b2);
+    if (b3) { b3.frustumCulled = false; group.add(b3); }
   };
   addBushes(buckets.bush, bushMatGreen, false);
   addBushes(buckets.bushAut, bushMatAut, false);
   addBushes(buckets.berries, bushMatGreen, true);
 
-  // Gorgeous Textured Craggy Multi-Peak Granite Quarry Outcrops using HD rock_tex.png + flatShading + mulch collar!
+  // Sharp Jagged Alpine Granite Crag Spires (HD cached rock_tex.png + flatShading + terrain-conforming collar!)
   if (buckets.granite.length > 0) {
     const createCraggyRockGeo = (radius, heightMul, seed) => {
       const geo = new THREE.DodecahedronGeometry(radius, 1);
@@ -1293,61 +1372,65 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       for (let vi = 0; vi < pos.count; vi++) {
         let vx = pos.getX(vi), vy = pos.getY(vi), vz = pos.getZ(vi);
         const h = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + seed * 19.1) * 43758.5453;
-        const n = 0.80 + (h - Math.floor(h)) * 0.42;
-        const baseSpread = vy < 0 ? 1.20 : Math.max(0.55, 1.0 - (vy / radius) * 0.36);
-        vx *= n * baseSpread;
-        vz *= n * baseSpread;
-        vy *= heightMul * (vy < 0 ? 0.52 : n);
+        const jitter = 0.80 + (h - Math.floor(h)) * 0.42;
+        const ang = Math.atan2(vz, vx);
+        const ridge = 1.0 + Math.cos(ang * 5.0 + seed * 1.7) * 0.19 + Math.sin(ang * 3.0 - seed * 0.9) * 0.11;
+        if (vy < 0) {
+          vx *= jitter * ridge * 1.24;
+          vz *= jitter * ridge * 1.24;
+          vy = Math.max(-0.24, vy * 0.34);
+        } else {
+          const hNorm = Math.min(1.0, Math.max(0.0, vy / radius));
+          const taper = Math.pow(Math.max(0.03, 1.0 - hNorm), 1.48);
+          vx *= jitter * ridge * taper * 1.12;
+          vz *= jitter * ridge * taper * 1.12;
+          vy = (0.04 + Math.pow(hNorm, 1.12) * radius * heightMul) * (0.90 + (h - Math.floor(h)) * 0.24);
+        }
         pos.setXYZ(vi, vx, vy, vz);
       }
       geo.computeVertexNormals();
       return geo;
     };
     const n = buckets.granite.length;
-    const rockTex = new THREE.TextureLoader().load(new URL(`../assets/textures/terrain/rock_tex.png?v=${ASSET_VERSION}`, import.meta.url).href);
-    rockTex.colorSpace = THREE.SRGBColorSpace;
-    rockTex.wrapS = THREE.RepeatWrapping; rockTex.wrapT = THREE.RepeatWrapping;
-    rockTex.repeat.set(2.2, 2.2);
-    const texGranite = new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.09, color: '#ced3da', roughness: 0.90, metalness: 0.04, flatShading: true });
-    const texGraniteDark = new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.09, color: '#9aa2ab', roughness: 0.92, metalness: 0.04, flatShading: true });
-    const peakGeo = createCraggyRockGeo(0.86, 1.48, 1);
-    const sideGeo = createCraggyRockGeo(0.60, 1.05, 2);
-    const chipGeo = createCraggyRockGeo(0.40, 0.72, 3);
+    const { light: texGranite, dark: texGraniteDark } = getGraniteMaterials();
+    const peakGeo = createCraggyRockGeo(0.92, 2.02, 1);
+    const sideGeo = createCraggyRockGeo(0.64, 1.56, 2);
+    const chipGeo = createCraggyRockGeo(0.46, 1.18, 3);
     const m1 = new THREE.InstancedMesh(peakGeo, texGranite, n);
     const m2 = new THREE.InstancedMesh(sideGeo, texGraniteDark, n);
     const m3 = new THREE.InstancedMesh(chipGeo, texGraniteDark, n);
-    const skirtInst = new THREE.InstancedMesh(treeMulchGeo, getTreeMulchMaterial(), n);
+    group.add(buildConformingMulchMesh(
+      map,
+      buckets.granite,
+      gridTo3DFn,
+      getTreeMulchMaterial(),
+      (it) => 1.22 * (0.36 + (Math.max(1, it.stage) / 6) * 0.78) * it.scaleVar
+    ));
     buckets.granite.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       const stScale = 0.36 + (Math.max(1, it.stage) / 6) * 0.78;
-      dummy.position.set(p.x, p.y + 0.04, p.z);
-      dummy.rotation.set(0, it.rot, 0);
-      dummy.scale.set(1.18 * stScale * it.scaleVar, 1, 1.08 * stScale * it.scaleVar);
-      dummy.updateMatrix();
-      skirtInst.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x, p.y + 0.14 * stScale, p.z);
-      dummy.rotation.set(0.05, it.rot, -0.04);
+      dummy.position.set(p.x, p.y - 0.14 * stScale, p.z);
+      dummy.rotation.set(0.04, it.rot, -0.03);
       dummy.scale.setScalar(stScale * it.scaleVar);
       dummy.updateMatrix();
       m1.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x + 0.48 * stScale, p.y + 0.08 * stScale, p.z + 0.28 * stScale);
-      dummy.rotation.set(-0.08, it.rot + 1.2, 0.10);
-      dummy.scale.setScalar(stScale * 0.92);
+      dummy.position.set(p.x + 0.46 * stScale, p.y - 0.12 * stScale, p.z + 0.24 * stScale);
+      dummy.rotation.set(-0.07, it.rot + 1.2, 0.09);
+      dummy.scale.setScalar(stScale * 0.94);
       dummy.updateMatrix();
       m2.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x - 0.38 * stScale, p.y + 0.05 * stScale, p.z + 0.36 * stScale);
-      dummy.rotation.set(0.14, it.rot + 2.4, -0.10);
-      dummy.scale.setScalar(stScale * 0.85);
+      dummy.position.set(p.x - 0.38 * stScale, p.y - 0.10 * stScale, p.z + 0.34 * stScale);
+      dummy.rotation.set(0.11, it.rot + 2.4, -0.08);
+      dummy.scale.setScalar(stScale * 0.88);
       dummy.updateMatrix();
       m3.setMatrixAt(idx, dummy.matrix);
     });
-    group.add(skirtInst);
-    m1.castShadow = true; m1.receiveShadow = true; group.add(m1);
-    m2.castShadow = true; m2.receiveShadow = true; group.add(m2);
-    m3.castShadow = true; m3.receiveShadow = true; group.add(m3);
+    m1.castShadow = true; m1.receiveShadow = true; m1.frustumCulled = false; group.add(m1);
+    m2.castShadow = true; m2.receiveShadow = true; m2.frustumCulled = false; group.add(m2);
+    m3.castShadow = true; m3.receiveShadow = true; m3.frustumCulled = false; group.add(m3);
   }
 
   // Richly textured ground micro-details (NO single-color blobs or floating marbles!)
@@ -1369,6 +1452,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       dummy.updateMatrix();
       tInst2.setMatrixAt(idx, dummy.matrix);
     });
+    tInst1.frustumCulled = false; tInst2.frustumCulled = false;
     group.add(tInst1, tInst2);
   }
   if (buckets.flowers?.length) {
@@ -1389,6 +1473,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       dummy.updateMatrix();
       f2.setMatrixAt(idx, dummy.matrix);
     });
+    f1.frustumCulled = false; f2.frustumCulled = false;
     group.add(f1, f2);
   }
   if (buckets.ferns?.length) {
@@ -1404,6 +1489,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       dummy.updateMatrix();
       fnInst.setMatrixAt(idx, dummy.matrix);
     });
+    fnInst.frustumCulled = false;
     group.add(fnInst);
   }
   if (buckets.mushrooms?.length) {
@@ -1423,6 +1509,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       stInst.setMatrixAt(idx, dummy.matrix);
       capInst.setMatrixAt(idx, dummy.matrix);
     });
+    stInst.frustumCulled = false; capInst.frustumCulled = false;
     group.add(stInst, capInst);
   }
   if (buckets.pebbles?.length) {
@@ -1438,7 +1525,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       dummy.updateMatrix();
       pbInst.setMatrixAt(idx, dummy.matrix);
     });
-    pbInst.receiveShadow = true;
+    pbInst.receiveShadow = true; pbInst.frustumCulled = false;
     group.add(pbInst);
   }
   const barkMat = (() => {
@@ -1457,7 +1544,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       dummy.updateMatrix();
       lgInst.setMatrixAt(idx, dummy.matrix);
     });
-    lgInst.castShadow = true; lgInst.receiveShadow = true;
+    lgInst.castShadow = true; lgInst.receiveShadow = true; lgInst.frustumCulled = false;
     group.add(lgInst);
   }
   if (buckets.reeds?.length) {
@@ -1472,6 +1559,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       dummy.updateMatrix();
       rdInst.setMatrixAt(idx, dummy.matrix);
     });
+    rdInst.frustumCulled = false;
     group.add(rdInst);
   }
 
@@ -1488,7 +1576,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       dummy.updateMatrix();
       sInst.setMatrixAt(idx, dummy.matrix);
     });
-    sInst.castShadow = true; sInst.receiveShadow = true; group.add(sInst);
+    sInst.castShadow = true; sInst.receiveShadow = true; sInst.frustumCulled = false; group.add(sInst);
   }
 
   // Farm wheat fields (stage 0: plowed soil, 1: green sprouts, 2: growing green wheat, 3: golden ripe!)
@@ -1512,7 +1600,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       dummy.updateMatrix();
       fInst.setMatrixAt(idx, dummy.matrix);
     });
-    fInst.receiveShadow = true; group.add(fInst);
+    fInst.receiveShadow = true; fInst.frustumCulled = false; group.add(fInst);
 
     const addWheatStalks = (items, mat, hScale) => {
       if (!items.length) return;
@@ -1531,7 +1619,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
           im.setMatrixAt(idx * perTile + k, dummy.matrix);
         }
       });
-      im.castShadow = true; group.add(im);
+      im.castShadow = true; im.frustumCulled = false; group.add(im);
     };
     addWheatStalks(greenItems, greenMat, 0.68);
     addWheatStalks(goldItems, goldMat, 1.05);

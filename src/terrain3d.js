@@ -872,6 +872,7 @@ export function buildTerritoryBorderMesh(state) {
       inst.setMatrixAt(idx, dummy.matrix);
     });
     inst.castShadow = true;
+    inst.frustumCulled = false;
     group.add(inst);
   }
   if (aiPts.length > 0) {
@@ -884,6 +885,7 @@ export function buildTerritoryBorderMesh(state) {
       inst.setMatrixAt(idx, dummy.matrix);
     });
     inst.castShadow = true;
+    inst.frustumCulled = false;
     group.add(inst);
   }
 

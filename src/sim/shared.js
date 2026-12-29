@@ -89,16 +89,14 @@ export function takeHQAdult(state, faction, preferredGender = null, role = 'carr
   } else if (preferredGender === 'female') {
     if ((hq.adults.female || 0) > 0) chosen = 'female';
   } else {
-    if (
-      canFemale &&
-      (hq.adults.female || 0) > 0 &&
-      ((hq.adults.female || 0) >= (hq.adults.male || 0) || !canMale || (hq.adults.male || 0) <= 0)
-    ) {
+    if (canFemale && canMale && (hq.adults.male || 0) > 0 && (hq.adults.female || 0) > 0) {
+      // Strict alternating 50/50 parity so male-only roles never skew mixed-role workers toward women!
+      hq.nextMixedGender = hq.nextMixedGender === 'female' ? 'male' : 'female';
+      chosen = hq.nextMixedGender;
+    } else if (canFemale && (hq.adults.female || 0) > 0) {
       chosen = 'female';
     } else if (canMale && (hq.adults.male || 0) > 0) {
       chosen = 'male';
-    } else if (canFemale && (hq.adults.female || 0) > 0) {
-      chosen = 'female';
     }
   }
 
