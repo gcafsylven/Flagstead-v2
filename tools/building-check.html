@@ -125,6 +125,9 @@
         const bld = createBuildingMesh3D(key, 'active', 1);
         bld.position.set(px, 0, pz);
         scene.add(bld);
+        if (bld.userData.sails) {
+          items.push({ key: key + '_sails', bld });
+        }
 
         const flag = createFlagMesh3D(0);
         flag.position.set(px + flagOffset.x, 0, pz + flagOffset.z);
@@ -143,6 +146,7 @@
         const h = Math.max(1, window.innerHeight || container.clientHeight);
         const v = new THREE.Vector3();
         for (const it of items) {
+          if (!it.el) continue;
           v.set(it.x, 0, it.z + 2.15).project(camera);
           it.el.style.left = `${(v.x * 0.5 + 0.5) * w}px`;
           it.el.style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
@@ -161,6 +165,21 @@
       const loadedCount = keys.filter((k) => hasLoadedGlb(k)).length;
       hud.textContent = `Loaded ${loadedCount}/${keys.length} GLBs — locked Orthographic ISO (pitch 0.72 rad, yaw 0) · blue flag = SE (+1.075, +1.86)`;
       window.__checkReady = true;
+
+      let prevT = performance.now();
+      const tick = (now) => {
+        const dt = Math.min(0.05, (now - prevT) * 0.001);
+        prevT = now;
+        for (const it of items) {
+          if (it.bld?.userData.sails) {
+            const axis = it.bld.userData.sailsAxis || 'z';
+            it.bld.userData.sails.rotation[axis] -= 1.8 * dt;
+          }
+        }
+        renderer.render(scene, camera);
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
     }
 
     init().catch((err) => {

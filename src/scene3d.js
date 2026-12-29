@@ -310,8 +310,10 @@ export function createScene3D(container, initialState, callbacks = {}) {
         rec = { group: grp, stateKey: key };
         buildingMeshes.set(id, rec);
       }
-      if (rec.group.userData.sails && bld.state === 'active' && !bld.paused && bld.workerPresent) {
-        rec.group.userData.sails.rotation.z -= 0.025;
+      if (rec.group.userData.sails && bld.state === 'active' && !bld.paused) {
+        const spinRate = bld.workerPresent ? 2.45 : 1.15;
+        const axis = rec.group.userData.sailsAxis || 'z';
+        rec.group.userData.sails.rotation[axis] -= spinRate * dt;
       }
     }
     for (const [id, rec] of buildingMeshes) {

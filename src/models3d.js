@@ -7,7 +7,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS, MINERAL } from './constants.js';
 import { hashInt } from './worldMath.js';
 
-const MODEL_VERSION = '14';
+const MODEL_VERSION = '15';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const animalGlbCache = new Map(); // kind -> { root, clips, scale, yOff } | null
@@ -584,7 +584,14 @@ function createHouseCottage(w = 1.28, h = 0.88, d = 1.15, wallMat = MATS.plaster
 
 export function createBuildingMesh3D(type, state = 'active', progress = 1) {
   const glb = state === 'active' ? getLoadedGlbClone(type) : null;
-  if (glb) return glb;
+  if (glb) {
+    const sails = glb.getObjectByName('MillSails');
+    if (sails) {
+      glb.userData.sails = sails;
+      glb.userData.sailsAxis = 'x';
+    }
+    return glb;
+  }
 
   // 3-stage 3D timber construction scaffolding
   if (state === 'constructing') {
