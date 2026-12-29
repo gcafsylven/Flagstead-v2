@@ -861,13 +861,13 @@ function runTests() {
   const srBuilt = buildRoad(slowRoadState, srFlagA.id, srSpot.p, FACTION.PLAYER);
   assert.ok(srBuilt.ok, 'Road build should succeed');
   const srRoad = srBuilt.road;
-  srRoad.trafficCount = 12;
+  srRoad.trafficCount = 90;
   const srGood = { id: 99993, type: GOODS.WOOD, originFlagId: srFlagA.id, destFlagId: srRoad.flagB, destBuildingId: null };
   srFlagA.goods.push(srGood);
   for (let step = 0; step < 80 && !srRoad.isUpgraded && srFlagA.goods.length > 0; step++) {
     stepSimulation(slowRoadState, 0.1);
   }
-  assert.equal(srRoad.isUpgraded, false, `Road must NOT upgrade to stone after ~13 traffic (trafficCount=${srRoad.trafficCount})`);
+  assert.equal(srRoad.isUpgraded, false, `Road must NOT upgrade to stone until 135 traffic (trafficCount=${srRoad.trafficCount})`);
 
   // Verify mines require a matching geologist sign before building!
   let mineSpot = null;

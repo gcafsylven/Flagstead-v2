@@ -147,7 +147,7 @@ const TRIPO_SE_ROT = -Math.PI / 2 + SE_FACING;
 export const BUILDING_MODEL_SPECS = {
   headquarters:   { height: 5.15, rotY: SE_FACING, backOffset: 0.95, sideOffset: -0.35 },
   woodcutter:     { height: 2.75, rotY: TRIPO_SE_ROT },
-  forester:       { height: 2.75, rotY: TRIPO_SE_ROT },
+  forester:       { height: 2.22, rotY: TRIPO_SE_ROT },
   quarry:         { height: 2.52, rotY: TRIPO_SE_ROT },
   well:           { height: 2.55, rotY: TRIPO_SE_ROT },
   fishery:        { height: 2.65, rotY: TRIPO_SE_ROT },
@@ -735,9 +735,19 @@ function createHouseCottage(w = 1.28, h = 0.88, d = 1.15, wallMat = MATS.plaster
 
 function attachBuildingProps(group, type) {
   if (type === 'sawmill') {
-    // Outdoor sawhorse + log in front-right yard where the carpenter visibly saws planks!
+    if (hasLoadedGlb('sawmill')) {
+      // Fresh log laid cleanly onto the real front-left sawbench (-0.78, 0.56, 1.72) while sawing!
+      const sawLog = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.095, 0.86, 7), MATS.trunk);
+      sawLog.rotation.set(0, 0.54, Math.PI / 2);
+      sawLog.position.set(-0.78, 0.58, 1.72);
+      sawLog.castShadow = true;
+      group.add(sawLog);
+      group.userData.sawhorseLog = sawLog;
+      return;
+    }
+    // Fallback procedural sawhorse on left side
     const horse = new THREE.Group();
-    horse.position.set(1.12, 0.02, 0.88);
+    horse.position.set(-0.78, 0.02, 1.72);
     horse.rotation.y = 0.54;
     const beam = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.07, 0.09), MATS.timber);
     beam.position.y = 0.44;
@@ -2156,47 +2166,49 @@ export function createSettlerMesh3D(s) {
     cloned.position.y = rigged.yOff * ageScale;
     wrap.add(cloned);
 
-    // Role -> Blender-authored Acc_* hats & tools visibility (100% anatomically aligned on Hand.R!)
+    // Role -> Blender-authored Acc_* hats & bold visible tools (every worker holds a tool!)
     const showSet = new Set();
     if (isSoldier) {
       showSet.add('Acc_Hat_Helmet');
       showSet.add('Acc_Tool_Sword');
       showSet.add('Acc_Tool_Shield');
-    } else if (s.role === 'woodcutter') {
+    } else if (s.role === 'woodcutter' || s.role === 'butcher' || s.role === 'cook') {
       showSet.add('Acc_Hat_Forester');
       showSet.add('Acc_Tool_Axe');
-    } else if (s.role === 'forester') {
-      showSet.add('Acc_Hat_Forester');
+    } else if (s.role === 'forester' || s.role === 'baker' || s.role === 'miller' || s.role === 'pigbreeder' || s.role === 'donkeybreeder') {
+      showSet.add(s.role === 'baker' || s.role === 'miller' ? 'Acc_Hat_Chef' : 'Acc_Hat_Forester');
       showSet.add('Acc_Tool_Shovel');
     } else if (s.role === 'fisher') {
       showSet.add('Acc_Hat_Forester');
       showSet.add('Acc_Tool_Rod');
-    } else if (s.role === 'hunter') {
+    } else if (s.role === 'hunter' || s.role === 'scout') {
       showSet.add('Acc_Hat_Forester');
       showSet.add('Acc_Tool_Bow');
-    } else if (s.role === 'scout') {
-      showSet.add('Acc_Hat_Forester');
     } else if (s.role === 'carpenter') {
       showSet.add('Acc_Hat_Builder');
       showSet.add('Acc_Tool_Saw');
     } else if (s.role === 'stonemason' || s.role === 'miner') {
       showSet.add('Acc_Hat_Builder');
       showSet.add('Acc_Tool_Pickaxe');
-    } else if (s.role === 'builder' || s.role === 'smith' || s.role === 'toolsmith' || s.role === 'geologist') {
+    } else if (
+      s.role === 'builder' || s.role === 'smith' || s.role === 'toolsmith' ||
+      s.role === 'geologist' || s.role === 'smelter' || s.role === 'minter' || s.role === 'brewer'
+    ) {
       showSet.add('Acc_Hat_Builder');
       showSet.add('Acc_Tool_Hammer');
-    } else if (s.role === 'smelter') {
-      showSet.add('Acc_Hat_Builder');
     } else if (s.role === 'farmer') {
       showSet.add('Acc_Hat_Straw');
       showSet.add('Acc_Tool_Scythe');
-    } else if (s.role === 'baker' || s.role === 'miller') {
-      showSet.add('Acc_Hat_Chef');
     }
 
     let cargoAnchor = null;
     const toolMeshes = [];
+    const matchedToolNodes = new Set();
     cloned.traverse((obj) => {
+      if (/icosphere/i.test(obj.name || '')) {
+        obj.visible = false;
+        return;
+      }
       if (obj.name && obj.name.startsWith('Acc_')) {
         if (obj.name === 'Acc_Cargo_Crate') {
           cargoAnchor = obj;
@@ -2205,11 +2217,30 @@ export function createSettlerMesh3D(s) {
             if (ch.isMesh) ch.visible = false;
           });
         } else {
-          // Handle Blender auto-suffix like Acc_Tool_Rod.001
-          const baseName = obj.name.replace(/\.\d+$/, '');
+          // Strip BOTH Blender (.001) AND glTF multi-material (_1, _2) suffixes so child primitives stay visible!
+          const baseName = obj.name.replace(/(\.\d+|_\d+)+$/, '');
           const vis = showSet.has(baseName);
-          obj.visible = vis;
-          if (vis && baseName.startsWith('Acc_Tool_')) toolMeshes.push(obj);
+          if (vis) {
+            obj.visible = true;
+            if (baseName.startsWith('Acc_Tool_') && !matchedToolNodes.has(obj)) {
+              matchedToolNodes.add(obj);
+              toolMeshes.push(obj);
+            }
+            obj.traverse((ch) => {
+              ch.visible = true;
+              if (ch.isMesh) {
+                ch.castShadow = true;
+                ch.receiveShadow = true;
+                ch.frustumCulled = false;
+              }
+              if (baseName.startsWith('Acc_Tool_') && ch !== obj && !matchedToolNodes.has(ch)) {
+                matchedToolNodes.add(ch);
+                toolMeshes.push(ch);
+              }
+            });
+          } else if (!matchedToolNodes.has(obj)) {
+            obj.visible = false;
+          }
         }
       }
       if (obj.isMesh && obj.visible) {
@@ -2219,7 +2250,7 @@ export function createSettlerMesh3D(s) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         let changed = false;
         const nextMats = mats.map((m) => {
-          if (m && m.name === 'MAT_Tunic') {
+          if (m && /^MAT_Tunic/i.test(m.name || '')) {
             changed = true;
             return getTintedTunicMaterial(m, tunicHex);
           }

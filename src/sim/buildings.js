@@ -273,8 +273,9 @@ export function updateBuildings(state, dt) {
               const door = getBuildingDoorPoint(state, b);
               carp.x = door.x;
               carp.y = door.y;
-              carp.targetX = b.x + 0.56;
-              carp.targetY = b.y + 0.44;
+              const sawSpot = worldOffsetToGrid(b.x, b.y, -1.28, 2.02);
+              carp.targetX = sawSpot.x;
+              carp.targetY = sawSpot.y;
               carp.workSub = 'saw';
               setSettlerPath(carp, [{ x: carp.targetX, y: carp.targetY }]);
               carp.state = 'outdoor_going';

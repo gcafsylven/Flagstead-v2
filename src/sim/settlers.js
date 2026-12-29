@@ -476,7 +476,7 @@ export function onSettlerArrived(state, s) {
     if (carried.length && dstFlag) {
       if (road) {
         road.trafficCount = (road.trafficCount || 0) + carried.length;
-        if (!road.isUpgraded && road.trafficCount >= 45) {
+        if (!road.isUpgraded && road.trafficCount >= 135) {
           road.isUpgraded = true;
           addEffect(state, 'promote', dstFlag.x, dstFlag.y, { text: 'Stone Road!', color: '#e6d8b5' });
         }

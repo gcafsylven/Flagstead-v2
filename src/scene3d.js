@@ -88,7 +88,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
   const BUILDING_CHIMNEY_OFFSETS = {
     headquarters:   { x:  0.60, y: 3.66, z: -1.44, dark: false },
     woodcutter:     { x: -0.51, y: 2.57, z: -0.42, dark: false },
-    forester:       { x:  0.60, y: 2.17, z: -0.01, dark: false },
+    forester:       { x:  0.21, y: 2.20, z: -0.58, dark: false },
     quarry:         { x:  0.57, y: 2.32, z: -0.82, dark: false },
     well:           { x: -0.77, y: 2.34, z: -1.02, dark: false },
     fishery:        { x:  0.90, y: 2.41, z: -0.49, dark: false },
@@ -1018,7 +1018,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
         const hb = state.buildings.get(s.homeBuildingId);
         if (hb) {
           const hp = gridTo3D(map, hb.x, hb.y);
-          forcedYaw = Math.atan2((hp.x + 1.12) - wx, (hp.z + 0.88) - wz);
+          // Stand on the LEFT side of the sawmill's real sawbench in full side profile facing the log!
+          wx = hp.x - 1.28;
+          wz = hp.z + 2.02;
+          wy = sampleHeight3D(map, wx, wz);
+          forcedYaw = Math.atan2((hp.x - 0.72) - wx, (hp.z + 1.76) - wz);
         }
       } else if (s.workSub === 'draw_water' && s.state === 'outdoor_working' && s.homeBuildingId) {
         const hb = state.buildings.get(s.homeBuildingId);
