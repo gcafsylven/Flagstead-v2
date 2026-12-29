@@ -7,8 +7,11 @@ import { ASSET_QUERY } from './version.js';
 
 const TERRAIN_TEX_BASE = new URL('../assets/textures/terrain/', import.meta.url).href;
 const texLoader = new THREE.TextureLoader();
+const terrainTexCache = new Map();
 
 function loadTiledTex(file, repeat = true) {
+  const key = `${file}:${repeat ? 1 : 0}`;
+  if (terrainTexCache.has(key)) return terrainTexCache.get(key);
   const t = texLoader.load(`${TERRAIN_TEX_BASE}${file}?${ASSET_QUERY}`);
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) {
@@ -16,7 +19,34 @@ function loadTiledTex(file, repeat = true) {
     t.wrapT = THREE.RepeatWrapping;
   }
   t.anisotropy = 8;
+  terrainTexCache.set(key, t);
   return t;
+}
+
+export async function preloadTerrainTextures() {
+  const files = [
+    ['grass.png', true],
+    ['sand_tex.png', true],
+    ['rock_tex.png', true],
+    ['snow_tex.png', true],
+    ['yard_dirt.png', false],
+  ];
+  await Promise.allSettled(files.map(([file, repeat]) => new Promise((resolve) => {
+    const key = `${file}:${repeat ? 1 : 0}`;
+    if (terrainTexCache.has(key)) return resolve();
+    texLoader.load(
+      `${TERRAIN_TEX_BASE}${file}?${ASSET_QUERY}`,
+      (t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        if (repeat) { t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; }
+        t.anisotropy = 8;
+        terrainTexCache.set(key, t);
+        resolve();
+      },
+      undefined,
+      () => resolve()
+    );
+  })));
 }
 
 // Brightness-normalized subtle tint multipliers applied ON TOP of rich HD grass/sand/rock/snow PNG textures
@@ -157,11 +187,30 @@ export function buildTerrain3D(map) {
   }
   geo.attributes.aBiomeWeights.needsUpdate = true;
 
-  // Load real seamless HD terrain PNG textures (grass, sand, rock, snow)
+  // Load real seamless HD terrain PNG textures (reused from preload cache when available!)
   const grassTex = loadTiledTex('grass.png', true);
   const sandTex = loadTiledTex('sand_tex.png', true);
   const rockTex = loadTiledTex('rock_tex.png', true);
   const snowTex = loadTiledTex('snow_tex.png', true);
+
+  // Smooth bilinear Fog-of-War visibility texture shared by terrain, water, and atmospheric mist shroud!
+  const fogW = map.width;
+  const fogH = map.height;
+  const fogData = new Uint8Array(fogW * fogH * 4);
+  fogData.fill(255);
+  const fogTex = new THREE.DataTexture(fogData, fogW, fogH, THREE.RGBAFormat);
+  fogTex.magFilter = THREE.LinearFilter;
+  fogTex.minFilter = THREE.LinearFilter;
+  fogTex.wrapS = THREE.ClampToEdgeWrapping;
+  fogTex.wrapT = THREE.ClampToEdgeWrapping;
+  fogTex.needsUpdate = true;
+
+  const fogUniforms = {
+    uFogTex: { value: fogTex },
+    uFogEnabled: { value: 1.0 },
+    uFogMapSize: { value: new THREE.Vector2(worldW, worldD) },
+    uFogTime: { value: 0.0 },
+  };
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -174,6 +223,9 @@ export function buildTerrain3D(map) {
     shader.uniforms.uSandTex = { value: sandTex };
     shader.uniforms.uRockTex = { value: rockTex };
     shader.uniforms.uSnowTex = { value: snowTex };
+    shader.uniforms.uFogTex = fogUniforms.uFogTex;
+    shader.uniforms.uFogEnabled = fogUniforms.uFogEnabled;
+    shader.uniforms.uFogMapSize = fogUniforms.uFogMapSize;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -198,6 +250,9 @@ export function buildTerrain3D(map) {
         uniform sampler2D uSandTex;
         uniform sampler2D uRockTex;
         uniform sampler2D uSnowTex;
+        uniform sampler2D uFogTex;
+        uniform float uFogEnabled;
+        uniform vec2 uFogMapSize;
         varying vec3 vTerrainWorldPos;
         varying vec4 vBiomeW;`
       )
@@ -238,10 +293,19 @@ export function buildTerrain3D(map) {
 
         // Subtle warm/cool painterly meadow dapple
         float dapple = 1.0 + sin(vTerrainWorldPos.x * 0.18 + vTerrainWorldPos.z * 0.13) * 0.055;
-        diffuseColor.rgb *= terrainTexCol * dapple;`
+        diffuseColor.rgb *= terrainTexCol * dapple;
+
+        if (uFogEnabled > 0.5) {
+          vec2 fuv = clamp((vTerrainWorldPos.xz / uFogMapSize) + 0.5, 0.0, 1.0);
+          float vis = texture2D(uFogTex, fuv).r;
+          float exploredMask = smoothstep(0.08, 0.45, vis);
+          float visibleMask = smoothstep(0.62, 0.94, vis);
+          vec3 fogDim = diffuseColor.rgb * mix(0.50, 1.0, visibleMask);
+          diffuseColor.rgb = mix(vec3(0.055, 0.075, 0.11), fogDim, exploredMask);
+        }`
       );
   };
-  mat.customProgramCacheKey = () => 'flagstead-hd-terrain-v4';
+  mat.customProgramCacheKey = () => 'flagstead-hd-terrain-v5-fog';
 
   const terrainMesh = new THREE.Mesh(geo, mat);
   terrainMesh.receiveShadow = true;
@@ -278,6 +342,8 @@ export function buildTerrain3D(map) {
     uDepthMap: { value: depthTex },
     uMapSize: { value: new THREE.Vector2(worldW, worldD) },
     uSunDir: { value: new THREE.Vector3(-0.52, 0.72, 0.45).normalize() },
+    uFogTex: fogUniforms.uFogTex,
+    uFogEnabled: fogUniforms.uFogEnabled,
   };
 
   const waterMat = new THREE.ShaderMaterial({
@@ -311,6 +377,8 @@ export function buildTerrain3D(map) {
       uniform sampler2D uDepthMap;
       uniform vec2 uMapSize;
       uniform vec3 uSunDir;
+      uniform sampler2D uFogTex;
+      uniform float uFogEnabled;
       varying vec3 vWorldPos;
 
       float hash21(vec2 p) {
@@ -409,6 +477,14 @@ export function buildTerrain3D(map) {
         // Smooth shoreline transparency fade from crystal turquoise shallows down to 0.0 on dry sand
         float shoreFade = smoothstep(0.07, -0.28, distWarp);
         float alpha = mix(0.95, 0.74, shallow) * shoreFade;
+        if (uFogEnabled > 0.5) {
+          vec2 fuv = clamp(uv, 0.0, 1.0);
+          float vis = texture2D(uFogTex, fuv).r;
+          float exploredMask = smoothstep(0.08, 0.45, vis);
+          float visibleMask = smoothstep(0.62, 0.94, vis);
+          col = mix(vec3(0.055, 0.075, 0.11), col * mix(0.50, 1.0, visibleMask), exploredMask);
+          alpha = mix(0.96, alpha, exploredMask);
+        }
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -417,6 +493,106 @@ export function buildTerrain3D(map) {
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.position.y = WATER_LEVEL;
   waterMesh.name = 'water';
+
+  // Atmospheric draped cloud-mist Fog of War shroud floating gently above trees & mountains!
+  const shroudSegX = Math.max(24, Math.floor(segX / 2));
+  const shroudSegZ = Math.max(24, Math.floor(segZ / 2));
+  const fogShroudGeo = new THREE.PlaneGeometry(worldW + 14, worldD + 14, shroudSegX, shroudSegZ);
+  fogShroudGeo.rotateX(-Math.PI / 2);
+  const fPos = fogShroudGeo.attributes.position;
+  for (let i = 0; i < fPos.count; i++) {
+    const wx = fPos.getX(i);
+    const wz = fPos.getZ(i);
+    const { gx, gy } = worldToGridFloat(map, wx, wz);
+    const elev = sampleElevationGrid(map, gx, gy);
+    fPos.setY(i, Math.max(WATER_LEVEL, elev * ELEV_Y) + 4.35);
+  }
+  fogShroudGeo.computeVertexNormals();
+
+  const fogShroudMat = new THREE.ShaderMaterial({
+    uniforms: fogUniforms,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec3 vFogWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vFogWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uFogTex;
+      uniform float uFogEnabled;
+      uniform vec2 uFogMapSize;
+      uniform float uFogTime;
+      varying vec3 vFogWorldPos;
+
+      float h21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+      float vn(vec2 p) {
+        vec2 i = floor(p); vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1,0)), f.x), mix(h21(i + vec2(0,1)), h21(i + vec2(1,1)), f.x), f.y);
+      }
+      float fbm3(vec2 p) {
+        float v = 0.0; float a = 0.5;
+        mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+        for (int i = 0; i < 3; i++) { v += a * vn(p); p = rot * p * 2.03 + vec2(2.3, 6.1); a *= 0.5; }
+        return v;
+      }
+      void main() {
+        if (uFogEnabled < 0.5) discard;
+        vec2 rawUv = (vFogWorldPos.xz / uFogMapSize) + 0.5;
+        bool inMap = rawUv.x >= 0.0 && rawUv.x <= 1.0 && rawUv.y >= 0.0 && rawUv.y <= 1.0;
+        float vis = inMap ? texture2D(uFogTex, clamp(rawUv, 0.0, 1.0)).r : 0.0;
+        float drift = fbm3(vFogWorldPos.xz * 0.085 + vec2(uFogTime * 0.035, -uFogTime * 0.022));
+        float wisp = fbm3(vFogWorldPos.xz * 0.19 - vec2(uFogTime * 0.028, uFogTime * 0.019));
+        float cloud = drift * 0.62 + wisp * 0.38;
+
+        // Visible (vis >= 0.88): crystal clear; Explored (vis ~ 0.58): subtle veil; Unexplored (vis < 0.2): dark billowing shroud!
+        float unexp = 1.0 - smoothstep(0.06, 0.42, vis);
+        float expVeil = (1.0 - smoothstep(0.62, 0.94, vis)) * (1.0 - unexp);
+        float alpha = clamp(unexp * (0.94 + cloud * 0.06) + expVeil * (0.18 + cloud * 0.09), 0.0, 0.98);
+        if (alpha < 0.01) discard;
+
+        vec3 unexploredCol = mix(vec3(0.055, 0.075, 0.115), vec3(0.145, 0.175, 0.235), cloud);
+        vec3 veilCol = mix(vec3(0.11, 0.14, 0.19), vec3(0.20, 0.24, 0.30), cloud);
+        vec3 col = mix(veilCol, unexploredCol, smoothstep(0.15, 0.85, unexp));
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  const fogShroudMesh = new THREE.Mesh(fogShroudGeo, fogShroudMat);
+  fogShroudMesh.renderOrder = 18;
+  fogShroudMesh.frustumCulled = false;
+  fogShroudMesh.name = 'fogShroud';
+
+  function updateFogTexture(curMap, fogEnabled) {
+    fogUniforms.uFogEnabled.value = fogEnabled ? 1.0 : 0.0;
+    fogShroudMesh.visible = !!fogEnabled;
+    if (!fogEnabled) return;
+    for (let py = 0; py < fogH; py++) {
+      const wz = ((py / (fogH - 1)) - 0.5) * worldD;
+      for (let px = 0; px < fogW; px++) {
+        const wx = ((px / (fogW - 1)) - 0.5) * worldW;
+        const { gx, gy } = worldToGridFloat(curMap, wx, wz);
+        const ix = Math.max(0, Math.min(curMap.width - 1, Math.round(gx)));
+        const iy = Math.max(0, Math.min(curMap.height - 1, Math.round(gy)));
+        const e = curMap.explored[curMap.idx(ix, iy)];
+        const val = e === 2 ? 255 : e === 1 ? 148 : 0;
+        const di = (py * fogW + px) * 4;
+        fogData[di] = val;
+        fogData[di + 1] = val;
+        fogData[di + 2] = val;
+        fogData[di + 3] = 255;
+      }
+    }
+    fogTex.needsUpdate = true;
+  }
 
   const baseGeo = new THREE.BoxGeometry(worldW + 108, 3.2, worldD + 108);
   const baseMat = new THREE.MeshStandardMaterial({ color: '#14384e', roughness: 0.95 });
@@ -427,17 +603,19 @@ export function buildTerrain3D(map) {
     terrainMesh,
     waterMesh,
     waterUniforms,
+    fogShroudMesh,
+    fogUniforms,
+    updateFogTexture,
     seaFloor,
     dispose() {
       geo.dispose();
       mat.dispose();
-      grassTex.dispose();
-      sandTex.dispose();
-      rockTex.dispose();
-      snowTex.dispose();
       waterGeo.dispose();
       waterMat.dispose();
       depthTex.dispose();
+      fogShroudGeo.dispose();
+      fogShroudMat.dispose();
+      fogTex.dispose();
       baseGeo.dispose();
       baseMat.dispose();
     },

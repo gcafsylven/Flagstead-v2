@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>Flagstead 3D (v2)</title>
-  <link rel="stylesheet" href="./styles/v2.css?v=20" />
+  <link rel="stylesheet" href="./styles/v2.css?v=21" />
   <script type="importmap">
     {
       "imports": {
@@ -17,31 +17,55 @@
     }
   </script>
 </head>
-<body>
+<body class="pre-game">
   <div id="viewport"></div>
+
+  <div id="v2-welcome">
+    <div class="welcome-card">
+      <div class="welcome-crest">
+        <img src="./assets/icons/buildings/headquarters.png?v=21" alt="Flagstead" />
+      </div>
+      <h1 class="welcome-title">FLAGSTEAD</h1>
+      <p class="welcome-sub">3D Empire Builder · <span id="v2-welcome-ver">v2.4.0</span></p>
+      <div id="v2-welcome-modes" class="welcome-modes">
+        <button id="btn-start-random" class="welcome-mode-btn primary">
+          <span class="wm-title">🎲 Random Map</span>
+          <span class="wm-desc">Explore a freshly generated 3D island and build your empire.</span>
+        </button>
+        <button id="btn-start-tutorial" class="welcome-mode-btn disabled" disabled aria-disabled="true">
+          <span class="wm-title">📜 Tutorial <span class="wm-badge">Coming soon</span></span>
+          <span class="wm-desc">Guided introduction — not yet available.</span>
+        </button>
+      </div>
+      <div id="v2-loading-box" class="hidden">
+        <div class="load-track"><div id="v2-load-fill"></div></div>
+        <div id="v2-load-status">Preparing world assets...</div>
+      </div>
+    </div>
+  </div>
 
   <header id="v2-top-bar">
     <div class="v2-brand desk-only">
-      FLAGSTEAD <span class="tag">3D v2.4.0</span>
+      FLAGSTEAD <span class="tag">3D v2.5.0</span>
     </div>
     <button class="v2-cat-btn" data-size="small" title="Small Buildings">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/woodcutter.png?v=20" alt="Small" />
+      <img src="./assets/icons/buildings/woodcutter.png?v=21" alt="Small" />
       <span>Small</span>
     </button>
     <button class="v2-cat-btn" data-size="medium" title="Medium Buildings">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/mill.png?v=20" alt="Medium" />
+      <img src="./assets/icons/buildings/mill.png?v=21" alt="Medium" />
       <span>Medium</span>
     </button>
     <button class="v2-cat-btn" data-size="large" title="Large Buildings">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/fortress.png?v=20" alt="Large" />
+      <img src="./assets/icons/buildings/fortress.png?v=21" alt="Large" />
       <span>Large</span>
     </button>
     <button class="v2-cat-btn" data-size="mine" title="Mines">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/gold_mine.png?v=20" alt="Mines" />
+      <img src="./assets/icons/buildings/gold_mine.png?v=21" alt="Mines" />
       <span>Mines</span>
     </button>
     <button id="btn-road" class="v2-tool-btn">Road</button>
@@ -67,15 +91,23 @@
       <button data-speed="4">4×</button>
     </div>
     <div class="gm-sep"></div>
+    <div class="gm-label">Options</div>
+    <button id="menu-test-mode" class="gm-toggle">🧪 Test Mode: OFF</button>
+    <div class="gm-sub">Unlocks all buildings &amp; disables fog</div>
+    <div class="gm-sep"></div>
     <div class="gm-list">
       <button id="menu-hq">Center on HQ</button>
       <button id="menu-new-map">New Map</button>
       <a class="v2-link" href="https://gcafsylven.github.io/Flagstead/" target="_blank" rel="noopener">Open v1 2D</a>
     </div>
     <div class="gm-sep"></div>
-    <div class="gm-ver" id="v2-version-label">Flagstead 3D · v2.4.0</div>
+    <div class="gm-ver" id="v2-version-label">Flagstead 3D · v2.5.0</div>
   </div>
 
+  <div id="v2-road-lock-bar" class="hidden">
+    <span id="v2-road-lock-text">🛤 Connect road — click a glowing point</span>
+    <button id="btn-cancel-road-lock" title="Cancel road placement (Esc)" aria-label="Cancel road">✕</button>
+  </div>
   <div id="v2-build-drawer"></div>
   <div id="v2-tooltip" class="hidden"></div>
   <div id="v2-popup"></div>

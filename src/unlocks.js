@@ -63,6 +63,9 @@ export function hasActiveBuilding(state, faction, typeId) {
 }
 
 export function getBuildingUnlockStatus(state, typeId, faction = FACTION.PLAYER) {
+  if (state?.testMode && faction === FACTION.PLAYER) {
+    return { unlocked: true, items: [], summary: '' };
+  }
   const rules = BUILDING_UNLOCK_RULES[typeId];
   if (!rules || rules.length === 0) {
     return { unlocked: true, items: [], summary: '' };

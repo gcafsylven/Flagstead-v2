@@ -40,6 +40,18 @@ export function stepSimulation(state, dt) {
     updateNatureGrowth(state);
   }
 
+  // 4b. Smooth live fog-of-war exploration reveal when scouts, soldiers, or geologists roam
+  state.visionTimer = (state.visionTimer || 0) + scaledDt;
+  if (state.visionTimer >= 0.45) {
+    state.visionTimer = 0;
+    for (const s of state.settlers.values()) {
+      if (s.faction === FACTION.PLAYER && s.state !== 'inside_building' && (s.role === 'scout' || s.role === 'soldier' || s.role === 'geologist')) {
+        state.visionDirty = true;
+        break;
+      }
+    }
+  }
+
   // 5. Update visual effects
   for (let i = state.effects.length - 1; i >= 0; i--) {
     const e = state.effects[i];

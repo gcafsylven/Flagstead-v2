@@ -43,6 +43,7 @@ export function createGameState(scenario) {
     playerTerritoryTiles: 0,
     soundEvents: [],
     revealAllMap: false,
+    testMode: false,
     // Player-controllable Flagstead Economy, Transport & Military Policies!
     policies: createDefaultPolicies(),
   };

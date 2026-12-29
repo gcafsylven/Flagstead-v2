@@ -63,6 +63,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
   let ghostType = null;
   let ghostOk = false;
   let roadPreviewLine = null;
+  const roadSuggestGroup = new THREE.Group();
+  roadSuggestGroup.name = 'roadSuggestions';
+  scene.add(roadSuggestGroup);
+  let roadSuggestions = [];
+  let roadBeaconItems = [];
 
   const buildingMeshes = new Map(); // id -> { group, stateKey }
   const flagMeshes = new Map();     // id -> THREE.Group
@@ -72,7 +77,12 @@ export function createScene3D(container, initialState, callbacks = {}) {
   let lastRoadHash = -1;
   let lastBorderHash = -1;
   let lastNatureHash = -1;
+  let lastFogHash = -1;
   let fishTiles = [];
+
+  function isFogActive() {
+    return !state.testMode && !state.revealAllMap;
+  }
 
   // Visually verified exact Blender chimney-opening coordinates (normalized post-scale/rot local coords!)
   const BUILDING_CHIMNEY_OFFSETS = {
@@ -266,16 +276,18 @@ export function createScene3D(container, initialState, callbacks = {}) {
     placeType: null,
     roadMode: false,
     roadStartFlagId: null,
+    roadLockedAfterBuild: false,
+    roadLockBuildingName: '',
     hoverVertex: null,
     selected: null,
   };
 
-  // Preload all Tripo/Blender .glb models cleanly in chunks (smaller people so they fit cleanly under building doors!)
-  preloadBuildingGlbs();
-  preloadTreeGlbs();
-  preloadAnimalGlbs();
-  tryLoadSkinnedGlb('villager', 0.82);
-  tryLoadSkinnedGlb('villager_female', 0.82);
+  // Preload only if caller launched scene3d standalone (normal startup uses welcome-screen preloadAllAssets3D!)
+  if (!hasLoadedGlb('headquarters')) preloadBuildingGlbs();
+  if (!getLoadedTreeMask()) preloadTreeGlbs();
+  if (!hasLoadedAnimalGlb('deer')) preloadAnimalGlbs();
+  if (!hasLoadedSkinnedGlb('villager')) tryLoadSkinnedGlb('villager', 0.82);
+  if (!hasLoadedSkinnedGlb('villager_female')) tryLoadSkinnedGlb('villager_female', 0.82);
 
   function focusOnHQ() {
     const hq = findHQ(state, FACTION.PLAYER);
@@ -298,7 +310,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
   function rebuildWorld(newState) {
     state = newState;
     if (terrainPack) {
-      scene.remove(terrainPack.terrainMesh, terrainPack.waterMesh, terrainPack.seaFloor);
+      scene.remove(terrainPack.terrainMesh, terrainPack.waterMesh, terrainPack.seaFloor, terrainPack.fogShroudMesh);
       terrainPack.dispose();
     }
     clearGroup(natureGroup);
@@ -306,6 +318,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     clearGroup(roadsGroup);
     clearGroup(bordersGroup);
     clearGroup(sitePadsMesh); sitePadsMesh = null;
+    clearRoadSuggestions();
     for (const b of buildingMeshes.values()) scene.remove(b.group);
     buildingMeshes.clear();
     for (const f of flagMeshes.values()) scene.remove(f);
@@ -316,7 +329,10 @@ export function createScene3D(container, initialState, callbacks = {}) {
     animalMeshes.clear();
 
     terrainPack = buildTerrain3D(state.map);
-    scene.add(terrainPack.seaFloor, terrainPack.terrainMesh, terrainPack.waterMesh);
+    scene.add(terrainPack.seaFloor, terrainPack.terrainMesh, terrainPack.waterMesh, terrainPack.fogShroudMesh);
+    lastFogHash = -1;
+    terrainPack.updateFogTexture(state.map, isFogActive());
+    lastFogHash = (state.fogVersion || 0) * 4 + (isFogActive() ? 1 : 0);
 
     const { buckets } = buildNatureInstanced(state.map);
     natureGroup = populateNatureMeshes(state.map, buckets, gridTo3D);
@@ -400,12 +416,134 @@ export function createScene3D(container, initialState, callbacks = {}) {
     scene.add(sitePadsMesh);
   }
 
+  function clearRoadSuggestions() {
+    while (roadSuggestGroup.children.length > 0) {
+      const ch = roadSuggestGroup.children.pop();
+      ch.traverse((c) => {
+        if (c.geometry) c.geometry.dispose();
+        if (c.material) c.material.dispose();
+      });
+    }
+    roadSuggestions = [];
+    roadBeaconItems = [];
+  }
+
+  function computeRoadSuggestions(startFlagId) {
+    const sf = state.flags.get(startFlagId);
+    if (!sf) return [];
+    const { map } = state;
+    const candidates = [];
+
+    // 1. Existing friendly flags nearby (preferred direct road connections!)
+    for (const fl of state.flags.values()) {
+      if (fl.id === startFlagId || fl.faction !== FACTION.PLAYER) continue;
+      const d = Math.hypot(fl.x - sf.x, fl.y - sf.y);
+      if (d <= 14) candidates.push({ x: fl.x, y: fl.y, dist: d, isFlag: true });
+    }
+
+    // 2. Friendly road vertices (auto-split T-junctions!) at least 2 tiles from existing flags
+    const seen = new Set();
+    for (const r of state.roads.values()) {
+      if (r.faction !== FACTION.PLAYER || !r.path) continue;
+      for (let k = 1; k < r.path.length - 1; k++) {
+        const pt = r.path[k];
+        const key = `${pt.x},${pt.y}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const d = Math.hypot(pt.x - sf.x, pt.y - sf.y);
+        if (d < 1.5 || d > 13) continue;
+        const idx = map.idx(pt.x, pt.y);
+        if (state.flagAt.has(idx)) continue;
+        let nearFlag = false;
+        for (const fl of state.flags.values()) {
+          if (Math.hypot(fl.x - pt.x, fl.y - pt.y) < 1.8) { nearFlag = true; break; }
+        }
+        if (nearFlag) continue;
+        candidates.push({ x: pt.x, y: pt.y, dist: d + 0.35, isFlag: false });
+      }
+    }
+
+    candidates.sort((a, b) => a.dist - b.dist);
+    const chosen = [];
+    for (const cand of candidates) {
+      if (chosen.length >= 5) break;
+      if (chosen.some((c) => Math.hypot(c.x - cand.x, c.y - cand.y) < 2.2)) continue;
+      const p = findRoadPath(state, sf.x, sf.y, cand.x, cand.y, FACTION.PLAYER, 28, true);
+      if (p && p.length >= 2) {
+        chosen.push({ x: cand.x, y: cand.y, pathLen: p.length, isFlag: cand.isFlag });
+      }
+    }
+    return chosen;
+  }
+
+  function rebuildRoadSuggestions() {
+    clearRoadSuggestions();
+    if (!ui.roadMode || !ui.roadStartFlagId) return;
+    const sf = state.flags.get(ui.roadStartFlagId);
+    if (!sf) return;
+
+    // Bright origin ring on the new building's entrance flag
+    const sp = gridTo3D(state.map, sf.x, sf.y, 0.14);
+    const originRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.64, 24),
+      new THREE.MeshBasicMaterial({ color: '#78ffe8', side: THREE.DoubleSide, transparent: true, opacity: 0.90, depthWrite: false })
+    );
+    originRing.rotation.x = -Math.PI / 2;
+    originRing.position.set(sp.x, sp.y, sp.z);
+    originRing.renderOrder = 10;
+    roadSuggestGroup.add(originRing);
+
+    roadSuggestions = computeRoadSuggestions(ui.roadStartFlagId);
+    for (let i = 0; i < roadSuggestions.length; i++) {
+      const sug = roadSuggestions[i];
+      const p = gridTo3D(state.map, sug.x, sug.y, 0.14);
+      const wrap = new THREE.Group();
+      wrap.position.set(p.x, p.y, p.z);
+
+      const outerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.46, 0.80, 24),
+        new THREE.MeshBasicMaterial({ color: '#ffe45e', side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false })
+      );
+      outerRing.rotation.x = -Math.PI / 2;
+      outerRing.renderOrder = 11;
+      wrap.add(outerRing);
+
+      const innerDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.38, 20),
+        new THREE.MeshBasicMaterial({ color: '#6df7df', side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false })
+      );
+      innerDisc.rotation.x = -Math.PI / 2;
+      innerDisc.position.y = 0.01;
+      innerDisc.renderOrder = 10;
+      wrap.add(innerDisc);
+
+      const diamond = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.22, 0),
+        new THREE.MeshBasicMaterial({ color: '#fff07c', transparent: true, opacity: 0.95 })
+      );
+      diamond.position.y = 1.08;
+      diamond.renderOrder = 12;
+      wrap.add(diamond);
+
+      roadSuggestGroup.add(wrap);
+      roadBeaconItems.push({ wrap, outerRing, innerDisc, diamond, phase: i * 1.15 });
+    }
+  }
+
   function setPlaceType(type) {
+    if (type && ui.roadLockedAfterBuild) {
+      callbacks.onToast?.('Connect the road first, or click ✕ / press Esc to skip.', 'warning');
+      return;
+    }
     ui.placeType = type || null;
     if (type) {
       ui.roadMode = false;
       ui.roadStartFlagId = null;
+      ui.roadLockedAfterBuild = false;
+      ui.roadLockBuildingName = '';
       clearRoadPreview();
+      clearRoadSuggestions();
+      callbacks.onRoadLockChange?.(false, '');
     }
     if (ghostGroup) {
       scene.remove(ghostGroup);
@@ -415,13 +553,23 @@ export function createScene3D(container, initialState, callbacks = {}) {
     refreshSitePads();
   }
 
-  function setRoadMode(enabled, startFlagId = null) {
+  function setRoadMode(enabled, startFlagId = null, opts = {}) {
     ui.roadMode = !!enabled;
     ui.roadStartFlagId = startFlagId;
     if (ui.roadMode) {
-      setPlaceType(null);
+      ui.roadLockedAfterBuild = !!opts.lockedForBuild;
+      ui.roadLockBuildingName = opts.buildingName || '';
+      ui.placeType = null;
+      if (ghostGroup) { scene.remove(ghostGroup); ghostGroup = null; ghostType = null; }
+      refreshSitePads();
+      rebuildRoadSuggestions();
+      callbacks.onRoadLockChange?.(ui.roadLockedAfterBuild, ui.roadLockBuildingName);
     } else {
+      ui.roadLockedAfterBuild = false;
+      ui.roadLockBuildingName = '';
       clearRoadPreview();
+      clearRoadSuggestions();
+      callbacks.onRoadLockChange?.(false, '');
     }
   }
 
@@ -492,6 +640,28 @@ export function createScene3D(container, initialState, callbacks = {}) {
 
   function syncEntities(time, dt = 0.016) {
     const { map } = state;
+    const fogOn = isFogActive();
+
+    // Animate glowing suggested road-attachment beacons
+    if (roadBeaconItems.length > 0) {
+      for (const b of roadBeaconItems) {
+        const pulse = 1.0 + Math.sin(time * 4.5 + b.phase) * 0.16;
+        b.outerRing.scale.setScalar(pulse);
+        b.innerDisc.scale.setScalar(0.92 + Math.sin(time * 4.5 + b.phase) * 0.12);
+        b.diamond.position.y = 1.06 + Math.sin(time * 3.8 + b.phase) * 0.18;
+        b.diamond.rotation.y = time * 1.9 + b.phase;
+      }
+    }
+
+    // Update smooth Fog-of-War texture whenever exploration or Test Mode toggles
+    const fogHash = (state.fogVersion || 0) * 4 + (fogOn ? 1 : 0);
+    if (terrainPack && fogHash !== lastFogHash) {
+      terrainPack.updateFogTexture(map, fogOn);
+      lastFogHash = fogHash;
+    }
+    if (terrainPack?.fogUniforms) {
+      terrainPack.fogUniforms.uFogTime.value = time;
+    }
 
     // 1. Buildings (hot-swaps seamlessly from placeholder to Blender GLB + live construction material piles!)
     for (const [id, bld] of state.buildings) {
@@ -507,6 +677,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
         rec = { group: grp, stateKey: key, pileGroup: null, pileSig: '' };
         buildingMeshes.set(id, rec);
       }
+      const bldVisible = !fogOn || bld.faction === FACTION.PLAYER || map.explored[map.idx(bld.x, bld.y)] > 0;
+      rec.group.visible = bldVisible;
+      if (!bldVisible) continue;
       if (bld.state === 'constructing') {
         const def = BUILDING_DEFS[bld.type];
         const pHave = bld.buildCostDelivered?.plank || 0;
@@ -580,6 +753,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
       smokeSpawnAccum = 0;
       for (const bld of state.buildings.values()) {
         if (bld.state !== 'active' || bld.paused || (!bld.isWorking && bld.type !== 'headquarters')) continue;
+        if (fogOn && bld.faction !== FACTION.PLAYER && map.explored[map.idx(bld.x, bld.y)] === 0) continue;
         const off = BUILDING_CHIMNEY_OFFSETS[bld.type];
         if (!off) continue;
         if (Math.random() > 0.42) continue;
@@ -755,6 +929,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
         scene.add(mesh);
         flagMeshes.set(id, mesh);
       }
+      const flVis = !fogOn || flag.faction === FACTION.PLAYER || map.explored[map.idx(flag.x, flag.y)] > 0;
+      mesh.visible = flVis;
+      if (!flVis) continue;
       const goods = flag.goods || [];
       const sig = goods.slice(0, 8).map((g) => g.type).join(',');
       if (sig !== mesh.userData.lastGoodsSig) {
@@ -783,7 +960,10 @@ export function createScene3D(container, initialState, callbacks = {}) {
     const villagerRigReady = hasLoadedSkinnedGlb('villager');
     const femaleRigReady = hasLoadedSkinnedGlb('villager_female');
     for (const [id, s] of state.settlers) {
-      const hidden = s.state === 'inside_building' || s.state === 'child_studying' || s.exitDelay > 0;
+      const sx = Math.max(0, Math.min(map.width - 1, Math.round(s.x)));
+      const sy = Math.max(0, Math.min(map.height - 1, Math.round(s.y)));
+      const fogHidden = fogOn && s.faction !== FACTION.PLAYER && map.explored[map.idx(sx, sy)] < 2;
+      const hidden = s.state === 'inside_building' || s.state === 'child_studying' || s.exitDelay > 0 || fogHidden;
       let mesh = settlerMeshes.get(id);
       if (hidden) {
         if (mesh) mesh.visible = false;
@@ -953,6 +1133,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
     const aliveAnimals = new Set();
 
     const syncOneAnimal = (key, a) => {
+      if (fogOn) {
+        const ax = Math.max(0, Math.min(map.width - 1, Math.round(a.x)));
+        const ay = Math.max(0, Math.min(map.height - 1, Math.round(a.y)));
+        if (map.explored[map.idx(ax, ay)] < 2) return;
+      }
       const p = gridTo3D(map, a.x, a.y);
       const dxC = p.x - camState.target.x;
       const dzC = p.z - camState.target.z;
@@ -1107,8 +1292,8 @@ export function createScene3D(container, initialState, callbacks = {}) {
         refreshSitePads();
         const bldName = BUILDING_DEFS[placedType].name;
         if (!res.autoConnected && res.building?.flagId) {
-          setRoadMode(true, res.building.flagId);
-          callbacks.onToast?.(`Placed ${bldName}! Click a flag or road to connect (Esc to skip).`, 'success');
+          setRoadMode(true, res.building.flagId, { lockedForBuild: true, buildingName: bldName });
+          callbacks.onToast?.(`Placed ${bldName}! Click a glowing point to connect road (✕ or Esc to skip).`, 'success');
         } else {
           callbacks.onToast?.(`Placed ${bldName} and connected to road!`, 'success');
         }
@@ -1124,12 +1309,14 @@ export function createScene3D(container, initialState, callbacks = {}) {
       if (!ui.roadStartFlagId) {
         if (existingFlagId) {
           ui.roadStartFlagId = existingFlagId;
-          callbacks.onToast?.('Select a destination flag or open tile.', 'info');
+          rebuildRoadSuggestions();
+          callbacks.onToast?.('Select a glowing point or tile to connect road.', 'info');
         } else {
           const fl = placeFlag(state, v.x, v.y, FACTION.PLAYER, true);
           if (fl && fl.ok && fl.flag) {
             ui.roadStartFlagId = fl.flag.id;
-            callbacks.onToast?.('Flag placed! Click where to connect road.', 'info');
+            rebuildRoadSuggestions();
+            callbacks.onToast?.('Flag placed! Click a glowing point to connect road.', 'info');
           } else {
             callbacks.onToast?.(fl?.reason || 'Click a flag or valid land to start a road.', 'warning');
           }
@@ -1140,13 +1327,25 @@ export function createScene3D(container, initialState, callbacks = {}) {
           setRoadMode(false);
           return;
         }
-        if (sf.x === v.x && sf.y === v.y) {
-          callbacks.onToast?.('Select a different flag or tile to connect.', 'info');
+        // Forgiving snap onto nearby glowing suggestion beacon!
+        let targetX = v.x;
+        let targetY = v.y;
+        let bestSnap = 1.25;
+        for (const sug of roadSuggestions) {
+          const d = Math.hypot(sug.x - v.x, sug.y - v.y);
+          if (d <= bestSnap) {
+            bestSnap = d;
+            targetX = sug.x;
+            targetY = sug.y;
+          }
+        }
+        if (sf.x === targetX && sf.y === targetY) {
+          callbacks.onToast?.('Select a different flag or glowing point to connect.', 'info');
           return;
         }
-        const path = findRoadPath(state, sf.x, sf.y, v.x, v.y, FACTION.PLAYER, 40, true);
+        const path = findRoadPath(state, sf.x, sf.y, targetX, targetY, FACTION.PLAYER, 40, true);
         if (!path) {
-          callbacks.onToast?.(diagnoseRoadFailure(state, sf.x, sf.y, v.x, v.y, FACTION.PLAYER) || 'Could not route road there.', 'warning');
+          callbacks.onToast?.(diagnoseRoadFailure(state, sf.x, sf.y, targetX, targetY, FACTION.PLAYER) || 'Could not route road there.', 'warning');
           return;
         }
         const res = buildRoad(state, ui.roadStartFlagId, path, FACTION.PLAYER);
@@ -1158,6 +1357,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
           callbacks.onToast?.(res?.reason || 'Could not route road there.', 'warning');
         }
       }
+      return;
+    }
+
+    if (isFogActive() && state.map.explored[v.idx] === 0) {
+      callbacks.onToast?.('Unexplored territory — send a Scout or expand nearby.', 'info');
       return;
     }
 
@@ -1380,6 +1584,10 @@ export function createScene3D(container, initialState, callbacks = {}) {
       fishTiles: fishTiles.length,
       smokeActive: smokePool.filter((p) => p.active).length,
       wildlifeVisible: animalMeshes.size,
+      fogEnabled: isFogActive(),
+      testMode: !!state.testMode,
+      roadLocked: !!ui.roadLockedAfterBuild,
+      roadSuggestionsCount: roadSuggestions.length,
     };
   }
 
@@ -1390,6 +1598,13 @@ export function createScene3D(container, initialState, callbacks = {}) {
     renderFrame,
     setPlaceType,
     setRoadMode,
+    refreshFog: () => {
+      if (terrainPack) {
+        const fogOn = isFogActive();
+        terrainPack.updateFogTexture(state.map, fogOn);
+        lastFogHash = (state.fogVersion || 0) * 4 + (fogOn ? 1 : 0);
+      }
+    },
     focusOnHQ,
     focusOnAI: () => {
       const hq = findHQ(state, FACTION.AI);

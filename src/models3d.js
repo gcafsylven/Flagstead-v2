@@ -274,6 +274,77 @@ export async function preloadBuildingGlbs(keys = Object.keys(BUILDING_MODEL_SPEC
   }
 }
 
+// Unified full asset preloader for the welcome/loading screen (zero placeholder flash!)
+export async function preloadAllAssets3D(onProgress = () => {}, preloadTerrainFn = null) {
+  const buildingKeys = Object.keys(BUILDING_MODEL_SPECS);
+  const treeKeys = Object.keys(TREE_MODEL_SPECS);
+  const animalKeys = Object.keys(ANIMAL_MODEL_SPECS);
+  const total = (preloadTerrainFn ? 1 : 0) + buildingKeys.length + treeKeys.length + 2 + animalKeys.length;
+  let done = 0;
+  const tick = (label) => {
+    done++;
+    onProgress(done, total, label);
+  };
+
+  if (preloadTerrainFn) {
+    onProgress(done, total, 'Loading terrain textures...');
+    await preloadTerrainFn();
+    tick('Terrain textures ready');
+  }
+
+  // Buildings in small parallel batches
+  for (let i = 0; i < buildingKeys.length; i += 5) {
+    const chunk = buildingKeys.slice(i, i + 5);
+    await Promise.allSettled(chunk.map(async (k) => {
+      const spec = BUILDING_MODEL_SPECS[k] || { height: 2.4 };
+      await tryLoadGlb(k, spec.height, spec);
+      tick(`Loading buildings... (${Math.min(done, total)}/${total})`);
+    }));
+  }
+
+  // Trees
+  await Promise.allSettled(treeKeys.map(async (k) => {
+    const spec = TREE_MODEL_SPECS[k];
+    await tryLoadGlb(k, spec.height, spec);
+    tick('Loading woodland trees...');
+  }));
+
+  // Rigged villagers (men & women!)
+  await Promise.allSettled([
+    tryLoadSkinnedGlb('villager', 0.82).then(() => tick('Loading villagers...')),
+    tryLoadSkinnedGlb('villager_female', 0.82).then(() => tick('Loading villagers...')),
+  ]);
+
+  // Animated wildlife & livestock in parallel batches
+  for (let i = 0; i < animalKeys.length; i += 5) {
+    const chunk = animalKeys.slice(i, i + 5);
+    await Promise.allSettled(chunk.map(async (kind) => {
+      if (!animalGlbCache.has(kind)) {
+        const spec = ANIMAL_MODEL_SPECS[kind];
+        const url = `${MODELS_BASE_URL}animals/${kind}.glb?v=${ASSET_VERSION}`;
+        try {
+          const res = await fetch(url, { method: 'HEAD' });
+          if (!res.ok) animalGlbCache.set(kind, null);
+          else {
+            const gltf = await gltfLoader.loadAsync(url);
+            const root = gltf.scene;
+            const box = new THREE.Box3().setFromObject(root);
+            const size = new THREE.Vector3();
+            box.getSize(size);
+            const dim = spec.scaleByMax ? Math.max(size.x, size.y, size.z) : size.y;
+            const scale = dim > 0.001 ? spec.height / dim : 1;
+            const yOff = -box.min.y * scale;
+            animalGlbCache.set(kind, { root, clips: gltf.animations || [], scale, yOff, stride: spec.stride });
+          }
+        } catch {
+          animalGlbCache.set(kind, null);
+        }
+      }
+      tick('Loading wildlife...');
+    }));
+  }
+}
+
 // Load a rigged/animated Blender .glb (with NLA animation clips) for SkeletonUtils instancing!
 export async function tryLoadSkinnedGlb(key, targetHeight = 0.98) {
   if (skinnedGlbCache.has(key)) return skinnedGlbCache.get(key);
@@ -1139,7 +1210,7 @@ function buildConformingMulchMesh(map, items, gridTo3DFn, mat, scaleFn) {
   return mesh;
 }
 
-// Module-cached granite rock textures & materials (prevents reload churn & flickering!)
+// Module-cached granite rock textures & 3-shade materials (crisp Settlers 2 alpine granite!)
 let cachedGraniteMats = null;
 function getGraniteMaterials() {
   if (cachedGraniteMats) return cachedGraniteMats;
@@ -1149,8 +1220,9 @@ function getGraniteMaterials() {
   rockTex.wrapT = THREE.RepeatWrapping;
   rockTex.repeat.set(2.4, 2.4);
   cachedGraniteMats = {
-    light: new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.10, color: '#ced3da', roughness: 0.90, metalness: 0.04, flatShading: true }),
-    dark:  new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.10, color: '#9aa2ab', roughness: 0.92, metalness: 0.04, flatShading: true }),
+    light: new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.11, color: '#dce0e6', roughness: 0.89, metalness: 0.04, flatShading: true }),
+    mid:   new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.11, color: '#aeb5be', roughness: 0.91, metalness: 0.04, flatShading: true }),
+    dark:  new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.11, color: '#7d858f', roughness: 0.93, metalness: 0.04, flatShading: true }),
   };
   return cachedGraniteMats;
 }
@@ -1364,73 +1436,101 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
   addBushes(buckets.bushAut, bushMatAut, false);
   addBushes(buckets.berries, bushMatGreen, true);
 
-  // Sharp Jagged Alpine Granite Crag Spires (HD cached rock_tex.png + flatShading + terrain-conforming collar!)
+  // Settlers 2-style naturally random, asymmetric, multi-boulder pointy granite outcrops!
+  // 8 distinct fractured boulder archetypes across 3 harvest-depletion layers (base -> mid -> top spires).
   if (buckets.granite.length > 0) {
-    const createCraggyRockGeo = (radius, heightMul, seed) => {
-      const geo = new THREE.DodecahedronGeometry(radius, 1);
+    const createJaggedBoulderGeo = (rx, ry, rz, skewX, skewZ, peakPower, seed) => {
+      const geo = new THREE.DodecahedronGeometry(1.0, 1);
       const pos = geo.attributes.position;
       for (let vi = 0; vi < pos.count; vi++) {
-        let vx = pos.getX(vi), vy = pos.getY(vi), vz = pos.getZ(vi);
-        const h = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + seed * 19.1) * 43758.5453;
-        const jitter = 0.80 + (h - Math.floor(h)) * 0.42;
-        const ang = Math.atan2(vz, vx);
-        const ridge = 1.0 + Math.cos(ang * 5.0 + seed * 1.7) * 0.19 + Math.sin(ang * 3.0 - seed * 0.9) * 0.11;
-        if (vy < 0) {
-          vx *= jitter * ridge * 1.24;
-          vz *= jitter * ridge * 1.24;
-          vy = Math.max(-0.24, vy * 0.34);
+        const ox = pos.getX(vi), oy = pos.getY(vi), oz = pos.getZ(vi);
+        // Quantized direction hash keeps shared vertices welded cleanly (zero cracks!)
+        const qx = Math.round(ox * 100);
+        const qy = Math.round(oy * 100);
+        const qz = Math.round(oz * 100);
+        const h1 = Math.sin(qx * 0.129898 + qy * 0.78233 + qz * 0.37719 + seed * 19.1) * 43758.5453;
+        const h2 = Math.cos(qx * 0.3171 + qy * 0.5413 - qz * 0.2197 + seed * 7.3) * 19631.23;
+        const n1 = h1 - Math.floor(h1);
+        const n2 = h2 - Math.floor(h2);
+        const ang = Math.atan2(oz, ox);
+        const cleave = 0.80 + Math.abs(Math.cos(ang * 4.0 + seed * 1.9)) * 0.28 + Math.sin(ang * 3.0 - seed * 0.7) * 0.14;
+        const jitter = (0.74 + n1 * 0.48) * cleave;
+        if (oy < 0) {
+          pos.setXYZ(vi, ox * rx * jitter * 1.18, Math.max(-0.22, oy * 0.28), oz * rz * jitter * 1.18);
         } else {
-          const hNorm = Math.min(1.0, Math.max(0.0, vy / radius));
-          const taper = Math.pow(Math.max(0.03, 1.0 - hNorm), 1.48);
-          vx *= jitter * ridge * taper * 1.12;
-          vz *= jitter * ridge * taper * 1.12;
-          vy = (0.04 + Math.pow(hNorm, 1.12) * radius * heightMul) * (0.90 + (h - Math.floor(h)) * 0.24);
+          const hNorm = Math.min(1.0, Math.max(0.0, oy));
+          const taper = Math.pow(Math.max(0.06, 1.0 - hNorm), peakPower);
+          const vx = ox * rx * jitter * taper + hNorm * skewX;
+          const vz = oz * rz * jitter * taper + hNorm * skewZ;
+          const vy = (0.04 + Math.pow(hNorm, 0.96) * ry) * (0.82 + n2 * 0.36);
+          pos.setXYZ(vi, vx, vy, vz);
         }
-        pos.setXYZ(vi, vx, vy, vz);
       }
       geo.computeVertexNormals();
       return geo;
     };
-    const n = buckets.granite.length;
-    const { light: texGranite, dark: texGraniteDark } = getGraniteMaterials();
-    const peakGeo = createCraggyRockGeo(0.92, 2.02, 1);
-    const sideGeo = createCraggyRockGeo(0.64, 1.56, 2);
-    const chipGeo = createCraggyRockGeo(0.46, 1.18, 3);
-    const m1 = new THREE.InstancedMesh(peakGeo, texGranite, n);
-    const m2 = new THREE.InstancedMesh(sideGeo, texGraniteDark, n);
-    const m3 = new THREE.InstancedMesh(chipGeo, texGraniteDark, n);
+
+    const { light: gLight, mid: gMid, dark: gDark } = getGraniteMaterials();
     group.add(buildConformingMulchMesh(
       map,
       buckets.granite,
       gridTo3DFn,
       getTreeMulchMaterial(),
-      (it) => 1.22 * (0.36 + (Math.max(1, it.stage) / 6) * 0.78) * it.scaleVar
+      (it) => 1.38 * (0.52 + (Math.max(1, it.stage) / 6) * 0.62) * it.scaleVar
     ));
-    buckets.granite.forEach((it, idx) => {
-      const p = gridTo3DFn(map, it.x, it.y);
-      const stScale = 0.36 + (Math.max(1, it.stage) / 6) * 0.78;
 
-      dummy.position.set(p.x, p.y - 0.14 * stScale, p.z);
-      dummy.rotation.set(0.04, it.rot, -0.03);
-      dummy.scale.setScalar(stScale * it.scaleVar);
-      dummy.updateMatrix();
-      m1.setMatrixAt(idx, dummy.matrix);
+    // Distinct boulder/crag pieces:
+    // minStage 1 = base boulders & scattered talus; 3 = mid shoulder crags; 5 = top sharp asymmetric spires
+    const pieces = [
+      // Base layer (always present, creates rugged natural boulder scatter!)
+      { geo: createJaggedBoulderGeo(0.56, 0.62, 0.48,  0.14, -0.10, 0.78, 1.1), mat: gMid,   minStage: 1, ox: -0.34, oz:  0.12, sy: 0.95, tiltX:  0.08, tiltZ:  0.10 },
+      { geo: createJaggedBoulderGeo(0.48, 0.56, 0.54, -0.12,  0.16, 0.84, 2.3), mat: gDark,  minStage: 1, ox:  0.38, oz:  0.26, sy: 0.92, tiltX: -0.10, tiltZ: -0.06 },
+      { geo: createJaggedBoulderGeo(0.42, 0.48, 0.38,  0.10,  0.12, 0.90, 3.7), mat: gLight, minStage: 1, ox:  0.06, oz: -0.38, sy: 0.90, tiltX:  0.06, tiltZ: -0.12 },
+      { geo: createJaggedBoulderGeo(0.28, 0.30, 0.25,  0.06, -0.04, 0.75, 4.9), mat: gDark,  minStage: 1, ox: -0.72, oz:  0.42, sy: 0.88, tiltX:  0.12, tiltZ:  0.14 },
+      { geo: createJaggedBoulderGeo(0.26, 0.34, 0.28, -0.08,  0.06, 1.05, 6.2), mat: gLight, minStage: 1, ox:  0.68, oz: -0.18, sy: 0.92, tiltX: -0.06, tiltZ:  0.11 },
+      // Mid layer (thinned out when quarry harvests below stage 3)
+      { geo: createJaggedBoulderGeo(0.50, 0.94, 0.42,  0.22, -0.12, 1.12, 7.5), mat: gLight, minStage: 3, ox: -0.22, oz: -0.14, sy: 1.00, tiltX:  0.10, tiltZ: -0.14 },
+      { geo: createJaggedBoulderGeo(0.44, 0.82, 0.46, -0.18,  0.14, 1.04, 8.8), mat: gMid,   minStage: 3, ox:  0.28, oz:  0.04, sy: 0.96, tiltX: -0.12, tiltZ:  0.12 },
+      // Top spire layer (tall tilted sharp granite teeth — thinned out below stage 5!)
+      { geo: createJaggedBoulderGeo(0.44, 1.48, 0.38,  0.26, -0.16, 1.32, 10.4), mat: gLight, minStage: 5, ox: -0.04, oz: -0.02, sy: 1.02, tiltX:  0.06, tiltZ: -0.10 },
+      { geo: createJaggedBoulderGeo(0.32, 1.08, 0.30, -0.20,  0.10, 1.28, 12.1), mat: gMid,   minStage: 5, ox:  0.34, oz: -0.22, sy: 0.98, tiltX: -0.09, tiltZ:  0.15 },
+    ];
 
-      dummy.position.set(p.x + 0.46 * stScale, p.y - 0.12 * stScale, p.z + 0.24 * stScale);
-      dummy.rotation.set(-0.07, it.rot + 1.2, 0.09);
-      dummy.scale.setScalar(stScale * 0.94);
-      dummy.updateMatrix();
-      m2.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(p.x - 0.38 * stScale, p.y - 0.10 * stScale, p.z + 0.34 * stScale);
-      dummy.rotation.set(0.11, it.rot + 2.4, -0.08);
-      dummy.scale.setScalar(stScale * 0.88);
-      dummy.updateMatrix();
-      m3.setMatrixAt(idx, dummy.matrix);
-    });
-    m1.castShadow = true; m1.receiveShadow = true; m1.frustumCulled = false; group.add(m1);
-    m2.castShadow = true; m2.receiveShadow = true; m2.frustumCulled = false; group.add(m2);
-    m3.castShadow = true; m3.receiveShadow = true; m3.frustumCulled = false; group.add(m3);
+    for (let pi = 0; pi < pieces.length; pi++) {
+      const pc = pieces[pi];
+      const eligible = buckets.granite.filter((it) => (it.stage || 1) >= pc.minStage);
+      if (!eligible.length) continue;
+      const im = new THREE.InstancedMesh(pc.geo, pc.mat, eligible.length);
+      eligible.forEach((it, idx) => {
+        const p = gridTo3DFn(map, it.x, it.y);
+        const hv = hashInt(it.i * 37 + pi * 97 + 13);
+        const rJitX = (((hv & 255) / 255) * 2 - 1) * 0.24;
+        const rJitZ = ((((hv >>> 8) & 255) / 255) * 2 - 1) * 0.22;
+        const rScale = 0.78 + (((hv >>> 16) & 255) / 255) * 0.44;
+        const stScale = (0.58 + (Math.max(1, it.stage) / 6) * 0.56) * it.scaleVar;
+        const cosR = Math.cos(it.rot), sinR = Math.sin(it.rot);
+        const wxOff = (pc.ox * cosR - pc.oz * sinR) * stScale + rJitX;
+        const wzOff = (pc.ox * sinR + pc.oz * cosR) * stScale + rJitZ;
+        const wy = sampleHeight3D(map, p.x + wxOff, p.z + wzOff) - 0.10;
+        dummy.position.set(p.x + wxOff, wy, p.z + wzOff);
+        dummy.rotation.set(
+          pc.tiltX + (((hv >>> 4) & 31) / 31 - 0.5) * 0.22,
+          it.rot + pi * 0.85,
+          pc.tiltZ + (((hv >>> 10) & 31) / 31 - 0.5) * 0.22
+        );
+        dummy.scale.set(
+          stScale * rScale * (0.90 + ((hv & 15) / 15) * 0.24),
+          stScale * pc.sy * rScale * (0.86 + (((hv >>> 20) & 15) / 15) * 0.34),
+          stScale * rScale * (0.88 + (((hv >>> 12) & 15) / 15) * 0.24)
+        );
+        dummy.updateMatrix();
+        im.setMatrixAt(idx, dummy.matrix);
+      });
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      group.add(im);
+    }
   }
 
   // Richly textured ground micro-details (NO single-color blobs or floating marbles!)

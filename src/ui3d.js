@@ -53,12 +53,40 @@ export function createUI3D(stateGetter, sceneApi, actions) {
   const popup = document.getElementById('v2-popup');
   const toastEl = document.getElementById('v2-toast');
   const resStrip = document.getElementById('v2-resources');
+  const roadLockBar = document.getElementById('v2-road-lock-bar');
+  const roadLockText = document.getElementById('v2-road-lock-text');
+  const cancelRoadLockBtn = document.getElementById('btn-cancel-road-lock');
+  const testModeBtn = document.getElementById('menu-test-mode');
   let openSize = null;
   let toastTimer = null;
   let longPress = null;
   let suppressClickUntil = 0;
   let lastPopupSel = null;
   let lastPopupHtml = '';
+
+  function setRoadLockUI(locked, buildingName = '') {
+    if (roadLockBar) {
+      roadLockBar.classList.toggle('hidden', !locked);
+      if (roadLockText && locked) {
+        roadLockText.textContent = buildingName
+          ? `Connect road from ${buildingName} — tap a glowing point`
+          : 'Connect road — tap a glowing point';
+      }
+    }
+    if (locked) {
+      openSize = null;
+      renderDrawer();
+    }
+    topBar.querySelectorAll('.v2-cat-btn[data-size]').forEach((btn) => {
+      btn.classList.toggle('road-locked', !!locked);
+    });
+  }
+
+  function syncTestModeUI(enabled) {
+    if (!testModeBtn) return;
+    testModeBtn.classList.toggle('on', !!enabled);
+    testModeBtn.textContent = enabled ? '🧪 Test Mode: ON' : '🧪 Test Mode: OFF';
+  }
 
   function showToast(msg, kind = 'info') {
     toastEl.textContent = msg;
@@ -586,10 +614,30 @@ export function createUI3D(stateGetter, sceneApi, actions) {
   topBar.querySelectorAll('[data-size]').forEach((btn) => {
     btn.addEventListener('click', () => {
       menuEl.classList.add('hidden');
+      if (sceneApi.getUIState().roadLockedAfterBuild) {
+        showToast('Connect the road first, or click ✕ / press Esc to skip.', 'warning');
+        return;
+      }
       const sz = sizeMap[btn.dataset.size];
       openSize = openSize === sz ? null : sz;
       renderDrawer();
     });
+  });
+  cancelRoadLockBtn?.addEventListener('click', () => {
+    sceneApi.setRoadMode(false);
+    showToast('Skipped road placement.', 'info');
+  });
+  testModeBtn?.addEventListener('click', () => {
+    const next = actions.toggleTestMode?.();
+    syncTestModeUI(next);
+    renderDrawer();
+    updateResources();
+    showToast(
+      next
+        ? 'Test Mode ON — all buildings unlocked & fog disabled.'
+        : 'Test Mode OFF — fog & unlocks restored.',
+      next ? 'success' : 'info'
+    );
   });
   topBar.querySelector('#btn-road')?.addEventListener('click', () => {
     menuEl.classList.add('hidden');
@@ -622,5 +670,5 @@ export function createUI3D(stateGetter, sceneApi, actions) {
     });
   });
 
-  return { showToast, renderPopup, refreshPopup, renderDrawer, updateResources, syncSpeedButtons };
+  return { showToast, renderPopup, refreshPopup, renderDrawer, updateResources, syncSpeedButtons, setRoadLockUI, syncTestModeUI };
 }
