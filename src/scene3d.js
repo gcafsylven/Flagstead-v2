@@ -63,8 +63,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
   const flagMeshes = new Map();     // id -> THREE.Group
   const settlerMeshes = new Map();  // id -> THREE.Group
 
-  let lastRoadCount = -1;
-  let lastRoadUsageSum = -1;
+  let lastRoadHash = -1;
   let lastBorderHash = -1;
   let lastNatureHash = -1;
 
@@ -139,8 +138,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     bordersGroup = buildTerritoryBorderMesh(state);
     scene.add(bordersGroup);
 
-    lastRoadCount = state.roads.size;
-    lastRoadUsageSum = 0;
+    lastRoadHash = -1;
     lastBorderHash = -1;
     lastNatureHash = computeNatureHash();
     syncEntities(0);
@@ -413,15 +411,15 @@ export function createScene3D(container, initialState, callbacks = {}) {
       }
     }
 
-    // 4. Rebuild roads / borders / nature only when dirty
+    // 4. Rebuild roads / doorway stubs / borders / nature only when dirty
     let usageSum = 0;
     for (const r of state.roads.values()) usageSum += r.isUpgraded ? 1 : 0;
-    if (state.roads.size !== lastRoadCount || usageSum !== lastRoadUsageSum) {
+    const roadHash = state.roads.size * 100003 + usageSum * 1009 + state.buildings.size * 31 + state.flags.size;
+    if (roadHash !== lastRoadHash) {
       clearGroup(roadsGroup);
       roadsGroup = buildRoadsMesh(state);
       scene.add(roadsGroup);
-      lastRoadCount = state.roads.size;
-      lastRoadUsageSum = usageSum;
+      lastRoadHash = roadHash;
     }
 
     const borderHash = state.buildings.size * 1009 + state.flags.size * 31;

@@ -7,7 +7,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS } from './constants.js';
 import { hashInt } from './worldMath.js';
 
-const MODEL_VERSION = '8';
+const MODEL_VERSION = '9';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const tunicMatCache = new Map(); // hex -> cloned MAT_Tunic THREE.Material
@@ -109,6 +109,13 @@ export async function tryLoadGlb(key, targetHeight = 2.4, opts = {}) {
     const pivot = new THREE.Group();
     pivot.add(tiltGroup);
     if (opts.rotY) pivot.rotation.y = opts.rotY;
+    if (opts.backOffset || opts.sideOffset) {
+      const back = opts.backOffset || 0;
+      const side = opts.sideOffset || 0;
+      // SE unit vector is (+0.5, +0.866); right-of-SE unit vector is (+0.866, -0.5)
+      pivot.position.x += -0.5 * back + 0.866 * side;
+      pivot.position.z += -0.866 * back - 0.5 * side;
+    }
     if (opts.yOffset) pivot.position.y = opts.yOffset;
     const wrap = new THREE.Group();
     wrap.add(pivot);
@@ -137,7 +144,7 @@ const SE_FACING = 0.54;
 const TRIPO_SE_ROT = -Math.PI / 2 + SE_FACING;
 
 export const BUILDING_MODEL_SPECS = {
-  headquarters:   { height: 5.20, rotY: SE_FACING },
+  headquarters:   { height: 4.55, rotY: SE_FACING, backOffset: 0.95, sideOffset: -0.35 },
   woodcutter:     { height: 2.35, rotY: TRIPO_SE_ROT },
   forester:       { height: 2.35, rotY: TRIPO_SE_ROT },
   quarry:         { height: 2.15, rotY: TRIPO_SE_ROT },
@@ -147,7 +154,7 @@ export const BUILDING_MODEL_SPECS = {
   barbecue:       { height: 2.10, rotY: TRIPO_SE_ROT },
   barracks:       { height: 2.65, rotY: TRIPO_SE_ROT },
   house:          { height: 2.25, rotY: TRIPO_SE_ROT },
-  storehouse:     { height: 3.10, rotY: TRIPO_SE_ROT },
+  storehouse:     { height: 3.10, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
   sawmill:        { height: 2.75, rotY: TRIPO_SE_ROT },
   mill:           { height: 3.70, rotY: TRIPO_SE_ROT },
   bakery:         { height: 2.70, rotY: TRIPO_SE_ROT },
@@ -160,10 +167,10 @@ export const BUILDING_MODEL_SPECS = {
   school:         { height: 2.95, rotY: TRIPO_SE_ROT },
   guardhouse:     { height: 2.95, rotY: TRIPO_SE_ROT },
   watchtower:     { height: 3.75, rotY: TRIPO_SE_ROT },
-  farm:           { height: 3.45, rotY: TRIPO_SE_ROT },
-  pigfarm:        { height: 3.15, rotY: TRIPO_SE_ROT },
-  donkeyfarm:     { height: 3.15, rotY: TRIPO_SE_ROT },
-  fortress:       { height: 4.15, rotY: TRIPO_SE_ROT },
+  farm:           { height: 3.45, rotY: TRIPO_SE_ROT, backOffset: 0.40 },
+  pigfarm:        { height: 3.15, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
+  donkeyfarm:     { height: 3.15, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
+  fortress:       { height: 4.05, rotY: TRIPO_SE_ROT, backOffset: 0.45 },
   coal_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },
   iron_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },
   gold_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },

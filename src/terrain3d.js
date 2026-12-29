@@ -358,6 +358,43 @@ export function buildRoadsMesh(state) {
     buildRibbon(road.path, isStone ? stoneMat : dirtMat, isStone ? 0.30 : 0.26);
   }
 
+  // Short doorway path stub from every building's front door directly to its SE flag
+  for (const bld of state.buildings.values()) {
+    const flag = state.flags.get(bld.flagId);
+    if (!flag) continue;
+    let isStone = false;
+    if (flag.roads) {
+      for (const rId of flag.roads) {
+        const r = state.roads.get(rId);
+        if (r && r.isUpgraded) { isStone = true; break; }
+      }
+    }
+    const stubStart = {
+      x: bld.x + (flag.x - bld.x) * 0.22,
+      y: bld.y + (flag.y - bld.y) * 0.22,
+    };
+    buildRibbon([stubStart, { x: flag.x, y: flag.y }], isStone ? stoneMat : dirtMat, isStone ? 0.27 : 0.23);
+  }
+
+  // Small circular road pad under every building/connected flag so stubs & roads join smoothly
+  const padGeo = new THREE.CircleGeometry(0.30, 12);
+  padGeo.rotateX(-Math.PI / 2);
+  for (const flag of state.flags.values()) {
+    if (!flag.buildingId && (!flag.roads || flag.roads.size === 0)) continue;
+    let isStone = false;
+    if (flag.roads) {
+      for (const rId of flag.roads) {
+        const r = state.roads.get(rId);
+        if (r && r.isUpgraded) { isStone = true; break; }
+      }
+    }
+    const pad = new THREE.Mesh(padGeo, isStone ? stoneMat : dirtMat);
+    const fp = gridTo3D(map, flag.x, flag.y, 0.072);
+    pad.position.set(fp.x, fp.y, fp.z);
+    pad.receiveShadow = true;
+    group.add(pad);
+  }
+
   return group;
 }
 
