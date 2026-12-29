@@ -113,6 +113,9 @@ export function isScenicDecor(obj) {
 }
 
 export function createMap(scenario) {
+  if (scenario.isTutorial) {
+    return createTutorialMap(scenario);
+  }
   const { width, height, seed, id: scenarioId, hasAI, climate = 'diverse' } = scenario;
   const rng = createRng(seed);
   const size = width * height;
@@ -1000,6 +1003,300 @@ export function createMap(scenario) {
             objectStage[ni] = 0;
           }
         }
+      }
+    }
+  }
+
+  return {
+    width,
+    height,
+    seed,
+    scenarioId,
+    climate,
+    playerStart,
+    aiStart,
+    elevation,
+    terrain,
+    objectType,
+    objectStage,
+    mineralType,
+    mineralAmount,
+    fishAmount,
+    signMineral,
+    signSize,
+    owner,
+    explored,
+    siteCache,
+    idx,
+    inBounds(x, y) {
+      return x >= 0 && y >= 0 && x < width && y < height;
+    },
+  };
+}
+
+function createTutorialMap(scenario) {
+  const width = scenario.width || 68;
+  const height = scenario.height || 68;
+  const seed = scenario.seed || 2027;
+  const scenarioId = scenario.id || 'tutorial';
+  const climate = scenario.climate || 'diverse';
+  const rng = createRng(seed);
+  const size = width * height;
+
+  const elevation = new Float32Array(size);
+  const terrain = new Uint8Array(size);
+  const objectType = new Uint8Array(size);
+  const objectStage = new Uint8Array(size);
+  const mineralType = new Uint8Array(size);
+  const mineralAmount = new Uint8Array(size);
+  const fishAmount = new Uint8Array(size);
+  const signMineral = new Uint8Array(size);
+  const signSize = new Uint8Array(size);
+  const owner = new Int8Array(size).fill(-1);
+  const explored = new Uint8Array(size);
+  const siteCache = new Uint8Array(size);
+
+  const idx = (x, y) => y * width + x;
+
+  const playerStart = { x: 24, y: 34 };
+  const aiStart = { x: 42, y: 34 };
+
+  // Build sunlit island silhouette with curved fish-rich bay directly south of Player HQ
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = idx(x, y);
+      const coastNoise = (fbm(x * 0.09, y * 0.09, seed + 41, 3) - 0.5) * 4.2;
+
+      const distWest = x - 7;
+      const distEast = (width - 8) - x;
+      const distNorth = y - 8;
+      const distSouth = (height - 11) - y;
+      const minEdge = Math.min(distWest, distEast, distNorth, distSouth) + coastNoise;
+
+      // Carve turquoise fishing bay centered south of HQ at (24, 46)
+      const bayDx = (x - 24) / 8.5;
+      const bayDy = (y - 46) / 6.2;
+      const bayDist = Math.hypot(bayDx, bayDy) + (fbm(x * 0.17, y * 0.17, seed + 137, 2) - 0.5) * 0.18;
+      const inBay = y >= 41 && bayDist < 1.0;
+
+      if (minEdge <= 0 || inBay) {
+        elevation[i] = 0;
+        terrain[i] = TERRAIN.WATER;
+        continue;
+      }
+
+      // Gentle rolling hills in the north & scenic edges, flat buildable heartland in center
+      let h = 2.5;
+      if (y < 24) {
+        const hillT = smoothstep(Math.min(1, (24 - y) / 14));
+        const hillNoise = fbm(x * 0.11, y * 0.11, seed + 301, 3);
+        h = 2.5 + hillT * (1.2 + hillNoise * 2.2);
+      } else {
+        h = 2.4 + (fbm(x * 0.08, y * 0.08, seed + 511, 2) - 0.5) * 0.6;
+      }
+
+      // Taper smoothly toward sandy shoreline
+      if (minEdge < 2.6) {
+        h *= smoothstep(minEdge / 2.6);
+      }
+      if (y === 40 && x >= 16 && x <= 32) {
+        h = Math.min(h, 0.85);
+      }
+
+      elevation[i] = h < 0.3 ? 0 : Math.round(h * 10) / 10;
+      if (elevation[i] <= 0.05) {
+        terrain[i] = TERRAIN.WATER;
+      } else if (elevation[i] < 0.92) {
+        terrain[i] = TERRAIN.SAND;
+      } else if (elevation[i] >= 4.25) {
+        terrain[i] = TERRAIN.HIGHLAND;
+      } else {
+        terrain[i] = fbm(x * 0.09, y * 0.09, seed + 719, 2) > 0.45 ? TERRAIN.MEADOW : TERRAIN.GRASS;
+      }
+    }
+  }
+
+  // Ensure crisp sandy beach rim along y=40 overlooking the bay (and shallow water south at y=41..49)
+  for (let x = 15; x <= 33; x++) {
+    const shoreY = 40 + Math.round(Math.abs(x - 24) > 7 ? 1 : 0);
+    if (shoreY < height) {
+      const si = idx(x, shoreY);
+      if (terrain[si] !== TERRAIN.WATER) {
+        terrain[si] = TERRAIN.SAND;
+        elevation[si] = 0.7;
+      }
+    }
+  }
+
+  // Guarantee flat lush heartland around Player HQ AND eastern frontier corridor to Enemy Barracks
+  for (let y = 26; y <= 39; y++) {
+    for (let x = 15; x <= 48; x++) {
+      const i = idx(x, y);
+      if (isWaterTerrain(terrain[i])) continue;
+      const inHQ = gridDist(x, y, playerStart.x, playerStart.y) <= 10.5;
+      const inCorridor = x >= 24 && x <= 46 && y >= 29 && y <= 39;
+      if (inHQ || inCorridor) {
+        elevation[i] = 2.5;
+        terrain[i] = fbm(x * 0.14, y * 0.14, seed + 887, 2) > 0.42 ? TERRAIN.MEADOW : TERRAIN.GRASS;
+      }
+    }
+  }
+
+  // Smooth elevations outside the flat zone (2 gentle passes)
+  const tempElev = new Float32Array(elevation);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 2; y < height - 2; y++) {
+      for (let x = 2; x < width - 2; x++) {
+        const i = idx(x, y);
+        if (isWaterTerrain(terrain[i])) continue;
+        if (gridDist(x, y, playerStart.x, playerStart.y) <= 9.5) continue;
+        if (x >= 24 && x <= 46 && y >= 29 && y <= 39) continue;
+        const nbs = getNeighbors(x, y, width, height);
+        let sum = tempElev[i] * 2.5;
+        let cnt = 2.5;
+        for (const nb of nbs) {
+          sum += tempElev[idx(nb.x, nb.y)];
+          cnt++;
+        }
+        elevation[i] = Math.round((sum / cnt) * 10) / 10;
+      }
+    }
+    tempElev.set(elevation);
+  }
+
+  // Classify deep water vs shallow coastal water & populate guaranteed rich fish bay!
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = idx(x, y);
+      if (terrain[i] !== TERRAIN.WATER) continue;
+      let nearLand = false;
+      for (let dy = -2; dy <= 2 && !nearLand; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          if (!isWaterTerrain(terrain[idx(nx, ny)])) {
+            nearLand = true;
+            break;
+          }
+        }
+      }
+      if (!nearLand) {
+        terrain[i] = TERRAIN.DEEP_WATER;
+      }
+    }
+  }
+  for (let y = 41; y <= 49; y++) {
+    for (let x = 17; x <= 32; x++) {
+      const i = idx(x, y);
+      if (isWaterTerrain(terrain[i])) {
+        terrain[i] = TERRAIN.WATER;
+        fishAmount[i] = 14 + Math.floor(rng() * 7);
+      }
+    }
+  }
+
+  // Set underground water for Wells on all grass/meadow/highland tiles
+  for (let i = 0; i < size; i++) {
+    if (terrain[i] === TERRAIN.GRASS || terrain[i] === TERRAIN.MEADOW || terrain[i] === TERRAIN.HIGHLAND) {
+      mineralType[i] = MINERAL.WATER;
+      mineralAmount[i] = 99;
+    }
+  }
+
+  const isReservedClear = (x, y) => {
+    if (gridDist(x, y, playerStart.x, playerStart.y) <= 3.6) return true;
+    if (gridDist(x, y, aiStart.x, aiStart.y) <= 3.6) return true;
+    // Keep eastern frontier road & Guardhouse corridor crystal clear
+    if (x >= 28 && x <= 40 && y >= 32 && y <= 36) return true;
+    return false;
+  };
+
+  // Guaranteed starter forest grove north/northwest of Player HQ for Woodcutter
+  const treePalette = [OBJECT_TYPE.TREE_PINE, OBJECT_TYPE.TREE_OAK, OBJECT_TYPE.TREE_BIRCH, OBJECT_TYPE.TREE_AUTUMN];
+  const groveCenters = [
+    { x: 26, y: 28, r: 2.9 },
+    { x: 20, y: 29, r: 2.8 },
+  ];
+  for (const g of groveCenters) {
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const x = g.x + dx;
+        const y = g.y + dy;
+        if (x < 3 || y < 3 || x >= width - 3 || y >= height - 3) continue;
+        if (gridDist(x, y, g.x, g.y) > g.r || isReservedClear(x, y)) continue;
+        const i = idx(x, y);
+        if (terrain[i] === TERRAIN.GRASS || terrain[i] === TERRAIN.MEADOW) {
+          objectType[i] = treePalette[Math.floor(rng() * treePalette.length)];
+          objectStage[i] = 3;
+        }
+      }
+    }
+  }
+
+  // Guaranteed jagged granite boulder cluster west of Player HQ for Quarry
+  const graniteSpots = [
+    [19, 32, 6],
+    [18, 32, 6],
+    [19, 33, 5],
+    [20, 32, 5],
+  ];
+  for (const [gx, gy, st] of graniteSpots) {
+    // Clear trees within 2.2 tiles of each granite boulder
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const nx = gx + dx;
+        const ny = gy + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        if (gridDist(gx, gy, nx, ny) <= 2.2 && isTree(objectType[idx(nx, ny)])) {
+          objectType[idx(nx, ny)] = OBJECT_TYPE.NONE;
+          objectStage[idx(nx, ny)] = 0;
+        }
+      }
+    }
+    const gi = idx(gx, gy);
+    objectType[gi] = OBJECT_TYPE.GRANITE;
+    objectStage[gi] = st;
+  }
+
+  // Scenic background groves & natural ground decor outside the buildable heartland
+  for (let y = 9; y < height - 9; y++) {
+    for (let x = 9; x < width - 9; x++) {
+      const i = idx(x, y);
+      if (objectType[i] !== OBJECT_TYPE.NONE) continue;
+      if (terrain[i] === TERRAIN.WATER) {
+        if (rng() < 0.04) {
+          objectType[i] = OBJECT_TYPE.LILYPADS;
+          objectStage[i] = 1;
+        }
+        continue;
+      }
+      if (isWaterTerrain(terrain[i]) || terrain[i] === TERRAIN.SAND) continue;
+      if (isReservedClear(x, y)) continue;
+      // Keep southern coastal strip clear for Fishery & village buildings
+      if (x >= 16 && x <= 32 && y >= 34 && y <= 40) continue;
+      // Keep granite clearing clear of stray trees
+      let nearGranite = false;
+      for (const [gx, gy] of graniteSpots) {
+        if (gridDist(x, y, gx, gy) <= 2.4) { nearGranite = true; break; }
+      }
+      if (nearGranite) continue;
+
+      const outsideHeart = gridDist(x, y, playerStart.x, playerStart.y) > 8.5 && !(x >= 24 && x <= 44 && y >= 29 && y <= 38);
+      const forestVal = fbm(x * 0.14, y * 0.14, seed + 707, 3);
+      const r = rng();
+      if (outsideHeart && forestVal > 0.50 && r < 0.72) {
+        objectType[i] = treePalette[Math.floor(rng() * treePalette.length)];
+        objectStage[i] = 3;
+      } else if (r < 0.045) {
+        objectType[i] = OBJECT_TYPE.FLOWERS;
+        objectStage[i] = 1;
+      } else if (r < 0.07) {
+        objectType[i] = OBJECT_TYPE.MUSHROOMS;
+        objectStage[i] = 1;
+      } else if (r < 0.092 && outsideHeart) {
+        objectType[i] = OBJECT_TYPE.BUSH;
+        objectStage[i] = 1;
       }
     }
   }

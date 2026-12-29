@@ -3,6 +3,7 @@
 // -> Crops, Livestock & Windmill -> Mountain Mines -> Smelting, Tools, Armory, Mint & Fortress.
 
 import { BUILDABLE_BY_SITE, BUILDING_DEFS, FACTION } from './constants.js';
+import { getCurrentTutorialStep, isBuildingAllowedInTutorial } from './tutorial.js';
 
 const ANY_MINE_TYPES = ['coal_mine', 'iron_mine', 'gold_mine', 'granite_mine'];
 
@@ -65,6 +66,17 @@ export function hasActiveBuilding(state, faction, typeId) {
 export function getBuildingUnlockStatus(state, typeId, faction = FACTION.PLAYER) {
   if (state?.testMode && faction === FACTION.PLAYER) {
     return { unlocked: true, items: [], summary: '' };
+  }
+  if (state?.tutorial?.active && faction === FACTION.PLAYER) {
+    if (isBuildingAllowedInTutorial(state, typeId)) {
+      return { unlocked: true, items: [], summary: '' };
+    }
+    const step = getCurrentTutorialStep(state);
+    return {
+      unlocked: false,
+      items: [{ label: step?.title ? `Complete: ${step.title}` : 'Tutorial step', met: false }],
+      summary: 'Unlocked in a later tutorial step',
+    };
   }
   const rules = BUILDING_UNLOCK_RULES[typeId];
   if (!rules || rules.length === 0) {

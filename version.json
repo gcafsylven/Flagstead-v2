@@ -1,6 +1,6 @@
 {
-  "version": "2.7.0",
-  "assetVersion": "24",
+  "version": "2.8.0",
+  "assetVersion": "25",
   "modules": [
     "./index.html",
     "./styles/v2.css",
@@ -25,6 +25,7 @@
     "./src/sim/wildlife.js",
     "./src/simulation.js",
     "./src/terrain3d.js",
+    "./src/tutorial.js",
     "./src/ui3d.js",
     "./src/unlocks.js",
     "./src/version.js",

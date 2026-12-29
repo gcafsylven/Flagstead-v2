@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>Flagstead 3D (v2)</title>
-  <link rel="stylesheet" href="./styles/v2.css?v=24" />
+  <link rel="stylesheet" href="./styles/v2.css?v=25" />
   <script type="importmap">
     {
       "imports": {
@@ -23,7 +23,7 @@
   <div id="v2-welcome">
     <div class="welcome-card">
       <div class="welcome-crest">
-        <img src="./assets/icons/buildings/headquarters.png?v=24" alt="Flagstead" />
+        <img src="./assets/icons/buildings/headquarters.png?v=25" alt="Flagstead" />
       </div>
       <h1 class="welcome-title">FLAGSTEAD</h1>
       <p class="welcome-sub">3D Empire Builder · <span id="v2-welcome-ver">v2.4.0</span></p>
@@ -32,9 +32,9 @@
           <span class="wm-title">🎲 Random Map</span>
           <span class="wm-desc">Explore a freshly generated 3D island and build your empire.</span>
         </button>
-        <button id="btn-start-tutorial" class="welcome-mode-btn disabled" disabled aria-disabled="true">
-          <span class="wm-title">📜 Tutorial <span class="wm-badge">Coming soon</span></span>
-          <span class="wm-desc">Guided introduction — not yet available.</span>
+        <button id="btn-start-tutorial" class="welcome-mode-btn tutorial-btn">
+          <span class="wm-title">📜 Tutorial <span class="wm-badge guided">Guided</span></span>
+          <span class="wm-desc">Learn resources, roads, fishing, meat smoking, citizens &amp; combat step by step.</span>
         </button>
       </div>
       <div id="v2-loading-box" class="hidden">
@@ -46,26 +46,26 @@
 
   <header id="v2-top-bar">
     <div class="v2-brand desk-only">
-      FLAGSTEAD <span class="tag">3D v2.7.0</span>
+      FLAGSTEAD <span class="tag">3D v2.8.0</span>
     </div>
     <button class="v2-cat-btn" data-size="small" title="Small Buildings">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/woodcutter.png?v=24" alt="Small" />
+      <img src="./assets/icons/buildings/woodcutter.png?v=25" alt="Small" />
       <span>Small</span>
     </button>
     <button class="v2-cat-btn" data-size="medium" title="Medium Buildings">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/mill.png?v=24" alt="Medium" />
+      <img src="./assets/icons/buildings/mill.png?v=25" alt="Medium" />
       <span>Medium</span>
     </button>
     <button class="v2-cat-btn" data-size="large" title="Large Buildings">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/fortress.png?v=24" alt="Large" />
+      <img src="./assets/icons/buildings/fortress.png?v=25" alt="Large" />
       <span>Large</span>
     </button>
     <button class="v2-cat-btn" data-size="mine" title="Mines">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/gold_mine.png?v=24" alt="Mines" />
+      <img src="./assets/icons/buildings/gold_mine.png?v=25" alt="Mines" />
       <span>Mines</span>
     </button>
     <button id="btn-road" class="v2-tool-btn">Road</button>
@@ -97,16 +97,53 @@
     <div class="gm-sep"></div>
     <div class="gm-list">
       <button id="menu-hq">Center on HQ</button>
+      <button id="menu-tutorial">📜 Start Tutorial</button>
       <button id="menu-new-map">New Map</button>
       <a class="v2-link" href="https://gcafsylven.github.io/Flagstead/" target="_blank" rel="noopener">Open v1 2D</a>
     </div>
     <div class="gm-sep"></div>
-    <div class="gm-ver" id="v2-version-label">Flagstead 3D · v2.7.0</div>
+    <div class="gm-ver" id="v2-version-label">Flagstead 3D · v2.8.0</div>
   </div>
 
   <div id="v2-road-lock-bar" class="hidden">
     <span id="v2-road-lock-text">🛤 Connect road — click a glowing point</span>
     <button id="btn-cancel-road-lock" title="Cancel road placement (Esc)" aria-label="Cancel road">✕</button>
+  </div>
+  <aside id="v2-tutorial-card" class="hidden" aria-live="polite">
+    <div class="tut-head">
+      <span id="tut-step-pill" class="tut-pill">Step 1 / 11</span>
+      <button id="btn-tut-collapse" class="tut-min-btn" title="Collapse / Expand" aria-label="Toggle tutorial panel">−</button>
+    </div>
+    <div class="tut-progress"><div id="tut-progress-fill"></div></div>
+    <div id="tut-body-wrap">
+      <div id="tut-title" class="tut-title">Welcome to Flagstead!</div>
+      <div id="tut-body" class="tut-body"></div>
+      <div id="tut-status" class="tut-status"></div>
+      <div id="tut-actions" class="tut-actions">
+        <button id="btn-tut-next" class="tut-btn primary hidden">Let's Build →</button>
+        <button id="btn-tut-focus" class="tut-btn hidden">📍 Show on Map</button>
+        <button id="btn-tut-exit" class="tut-btn ghost">Exit</button>
+      </div>
+    </div>
+  </aside>
+  <div id="v2-tutorial-victory" class="hidden" role="dialog" aria-modal="true">
+    <div class="tut-vic-card">
+      <div class="welcome-crest">
+        <img src="./assets/icons/buildings/headquarters.png?v=25" alt="Flagstead Victory" />
+      </div>
+      <h2 class="tut-vic-title">🎉 Tutorial Complete!</h2>
+      <p class="tut-vic-desc">You built a thriving village, connected roads, raised citizens, and captured the Enemy Barracks!</p>
+      <div class="tut-vic-actions">
+        <button id="btn-tut-play-random" class="welcome-mode-btn primary">
+          <span class="wm-title">🎲 Play Random Map</span>
+          <span class="wm-desc">Start a full 3D island game against a rival empire.</span>
+        </button>
+        <button id="btn-tut-keep-playing" class="welcome-mode-btn">
+          <span class="wm-title">Keep Playing</span>
+          <span class="wm-desc">Stay on this island with all buildings unlocked.</span>
+        </button>
+      </div>
+    </div>
   </div>
   <div id="v2-build-drawer"></div>
   <div id="v2-tooltip" class="hidden"></div>

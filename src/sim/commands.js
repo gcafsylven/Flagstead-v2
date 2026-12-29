@@ -178,6 +178,7 @@ export function getAvailableAttackers(state, targetBuildingId, attackerFaction) 
   const sources = [];
   for (const bld of state.buildings.values()) {
     if (bld.faction !== attackerFaction || bld.state !== 'active') continue;
+    if (state.scenario?.isTutorial && bld.type === 'headquarters') continue;
     const bDef = BUILDING_DEFS[bld.type];
     if (!bDef.isMilitary) continue;
     const dist = gridDist(bld.x, bld.y, target.x, target.y);

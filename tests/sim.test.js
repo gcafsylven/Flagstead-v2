@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { MINERAL, BUILDING_DEFS, CHILD_TIMERS, FACTION, FOOD_GOODS, GOODS, OBJECT_TYPE, RAW_PROTEIN_GOODS, SCENARIOS, SITE_TYPE, TERRAIN, getMineRichnessLevel, getNeighbors, getSENeighbor, getWorkFrameIdx } from '../src/constants.js';
+import { MINERAL, BUILDING_DEFS, CHILD_TIMERS, FACTION, FOOD_GOODS, GOODS, OBJECT_TYPE, RAW_PROTEIN_GOODS, SCENARIOS, SITE_TYPE, TERRAIN, TUTORIAL_SCENARIO, getMineRichnessLevel, getNeighbors, getSENeighbor, getWorkFrameIdx } from '../src/constants.js';
 import { doesRoadEdgeCutBuilding, evaluateSite, isTileUnderBuilding, isTree, isWaterTerrain } from '../src/mapGen.js';
 import { findFlagPath, findRoadPath } from '../src/pathfinding.js';
 import { getBuildingUnlockStatus } from '../src/unlocks.js';
 import {
+  advanceTutorialManual,
   buildRoad,
   callGeologist,
   createGameState,
@@ -12,6 +13,7 @@ import {
   enqueueToolOrder,
   findHQ,
   getAvailableAttackers,
+  getCurrentTutorialStep,
   getFactionMilitarySummary,
   getFactionPopulationSummary,
   launchAttack,
@@ -1128,6 +1130,120 @@ function runTests() {
     graniteClustered / graniteTotal >= 0.75,
     `Expected >= 75% clustered granite tiles, got ${graniteClustered}/${graniteTotal}`
   );
+
+  // ===== Tutorial Level End-to-End Regression Test =====
+  const tutState = createGameState(TUTORIAL_SCENARIO);
+  const tutHQ = findHQ(tutState, FACTION.PLAYER);
+  const tutHQFlag = tutState.flags.get(tutHQ.flagId);
+  assert.ok(tutHQ, 'Tutorial Player HQ should exist');
+  assert.equal(tutHQ.soldiers.length, 5, 'Tutorial Player HQ must start with exactly 5 soldiers');
+  const enemyBarracks = tutState.buildings.get(tutState.tutorialEnemyBarracksId);
+  assert.ok(enemyBarracks, 'Tutorial Enemy Barracks should exist');
+  assert.equal(enemyBarracks.faction, FACTION.AI, 'Enemy Barracks starts owned by AI');
+  assert.equal(enemyBarracks.soldiers.length, 1, 'Enemy Barracks must start with strictly 1 soldier');
+  assert.equal(enemyBarracks.soldiers[0].rank, 0, 'Enemy Barracks defender must be a Private');
+  assert.equal(
+    getAvailableAttackers(tutState, enemyBarracks.id, FACTION.PLAYER).total,
+    0,
+    'Tutorial HQ must not supply attackers before Guardhouse is built'
+  );
+
+  // Step 0: welcome_resources locks all buildings
+  assert.equal(getCurrentTutorialStep(tutState).id, 'welcome_resources');
+  assert.equal(getBuildingUnlockStatus(tutState, 'woodcutter', FACTION.PLAYER).unlocked, false);
+  assert.equal(advanceTutorialManual(tutState), true);
+
+  // Walk through strictly one building at a time: woodcutter -> quarry -> sawmill -> fishery -> barbecue -> well -> house -> school
+  const tutSequence = [
+    ['woodcutter', 'build_woodcutter'],
+    ['quarry', 'build_quarry'],
+    ['sawmill', 'build_sawmill'],
+    ['fishery', 'build_fishery'],
+    ['barbecue', 'build_smoker'],
+    ['well', 'build_well'],
+    ['house', 'build_house'],
+    ['school', 'build_school'],
+  ];
+  const allCheckTypes = [...tutSequence.map((s) => s[0]), 'guardhouse', 'barracks', 'farm', 'coal_mine'];
+  const placeAndConnectTutBuilding = (typeId, preferEast = false) => {
+    const def = BUILDING_DEFS[typeId];
+    const minSite = def.size === SITE_TYPE.MEDIUM ? SITE_TYPE.MEDIUM : SITE_TYPE.SMALL;
+    const candidates = [];
+    for (let y = tutHQ.y - 8; y <= tutHQ.y + 8; y++) {
+      for (let x = tutHQ.x - 8; x <= tutHQ.x + 8; x++) {
+        if (!tutState.map.inBounds(x, y)) continue;
+        const site = evaluateSite(tutState, x, y, FACTION.PLAYER);
+        if (site >= minSite && site <= SITE_TYPE.LARGE) {
+          const score = preferEast ? x * 10 - Math.abs(y - tutHQ.y) : -Math.hypot(x - tutHQ.x, y - tutHQ.y);
+          candidates.push({ x, y, score });
+        }
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    for (const c of candidates) {
+      const res = placeBuilding(tutState, typeId, c.x, c.y, FACTION.PLAYER);
+      if (!res.ok) continue;
+      const bf = tutState.flags.get(res.building.flagId);
+      if (bf.roads.size === 0) {
+        const path = findRoadPath(tutState, tutHQFlag.x, tutHQFlag.y, bf.x, bf.y, FACTION.PLAYER);
+        if (path) buildRoad(tutState, tutHQFlag.id, path, FACTION.PLAYER);
+      }
+      if (findFlagPath(tutState, tutHQFlag.id, bf.id, FACTION.PLAYER)) return res.building;
+    }
+    return null;
+  };
+
+  for (const [bType, expectedStep] of tutSequence) {
+    assert.equal(getCurrentTutorialStep(tutState).id, expectedStep, `Expected tutorial step ${expectedStep}`);
+    for (const other of allCheckTypes) {
+      assert.equal(
+        getBuildingUnlockStatus(tutState, other, FACTION.PLAYER).unlocked,
+        other === bType,
+        `At step ${expectedStep}, ONLY ${bType} should be unlocked (checked ${other})`
+      );
+    }
+    const bld = placeAndConnectTutBuilding(bType, false);
+    assert.ok(bld, `Tutorial should place & connect ${bType}`);
+    stepSimulation(tutState, 0.1);
+  }
+
+  // Step 9: build_guardhouse reveals enemy outpost and unlocks ONLY guardhouse
+  assert.equal(getCurrentTutorialStep(tutState).id, 'build_guardhouse');
+  assert.equal(tutState.tutorial.revealEnemyOutpost, true, 'Enemy outpost should be revealed in Guardhouse step');
+  assert.equal(getBuildingUnlockStatus(tutState, 'guardhouse', FACTION.PLAYER).unlocked, true);
+  assert.equal(getBuildingUnlockStatus(tutState, 'woodcutter', FACTION.PLAYER).unlocked, false);
+
+  const tutGuardhouse = placeAndConnectTutBuilding('guardhouse', true);
+  assert.ok(tutGuardhouse, 'Tutorial should place & connect Guardhouse near eastern border');
+  assert.equal(tutGuardhouse.targetSoldiers, 3, 'Tutorial Guardhouse must target 3 soldiers');
+
+  // Step until Guardhouse finishes constructing and is garrisoned with 3 soldiers -> EXACTLY 2 attackers available!
+  let reachedAttackStep = false;
+  for (let step = 0; step < 1800; step++) {
+    stepSimulation(tutState, 0.1);
+    if (getCurrentTutorialStep(tutState)?.id === 'attack_enemy') {
+      reachedAttackStep = true;
+      break;
+    }
+  }
+  assert.ok(reachedAttackStep, `Tutorial should advance to attack_enemy (gh state=${tutGuardhouse.state}, soldiers=${tutGuardhouse.soldiers.length})`);
+  assert.equal(
+    getAvailableAttackers(tutState, enemyBarracks.id, FACTION.PLAYER).total,
+    2,
+    'Tutorial Guardhouse must yield strictly 2 available attackers'
+  );
+
+  // Launch 2-soldier attack and verify capture wins the tutorial!
+  const atkRes = launchAttack(tutState, enemyBarracks.id, FACTION.PLAYER, 2);
+  assert.equal(atkRes.ok, true, `Tutorial attack should launch: ${atkRes.reason || ''}`);
+  assert.equal(atkRes.sent, 2, 'Tutorial attack should dispatch 2 soldiers');
+
+  for (let step = 0; step < 1000 && !tutState.tutorial.completed; step++) {
+    stepSimulation(tutState, 0.1);
+  }
+  assert.equal(enemyBarracks.faction, FACTION.PLAYER, 'Enemy Barracks should be captured by Player');
+  assert.equal(tutState.tutorial.completed, true, 'Tutorial should be marked completed');
+  assert.equal(tutState.winner, FACTION.PLAYER, 'Player should win the tutorial');
 
   console.log(
     `All Flagstead simulation tests passed! Deliveries: ${state.stats.deliveries[FACTION.PLAYER]}, ` +

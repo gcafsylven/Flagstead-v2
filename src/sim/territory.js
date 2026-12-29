@@ -126,6 +126,10 @@ export function recomputeVision(state) {
     if (s.role === 'scout') revealCircle(s.x, s.y, 7.5);
     else if (s.role === 'soldier' || s.role === 'geologist') revealCircle(s.x, s.y, 4.5);
   }
+  if (state.tutorial?.revealEnemyOutpost && state.tutorialEnemyBarracksId) {
+    const eb = state.buildings.get(state.tutorialEnemyBarracksId);
+    if (eb) revealCircle(eb.x, eb.y, 7.5);
+  }
 
   state.fogVersion = (state.fogVersion || 0) + 1;
   state.visionDirty = false;

@@ -169,7 +169,26 @@ export function captureBuilding(state, bld, victor) {
     duration: 2.0,
   });
 
-  if (newFaction === FACTION.PLAYER) {
+  if (state.scenario?.isTutorial && bld.id === state.tutorialEnemyBarracksId && newFaction === FACTION.PLAYER) {
+    state.winner = FACTION.PLAYER;
+    if (state.tutorial) {
+      state.tutorial.completed = true;
+      state.tutorial.active = false;
+    }
+    addEffect(state, 'promote', bld.x, bld.y, {
+      text: 'TUTORIAL VICTORY!',
+      color: '#ffd94a',
+      duration: 3.0,
+    });
+    emitSound(state, 'victory');
+    pushNotification(
+      state,
+      'Tutorial Complete! You captured the Enemy Barracks and mastered the basics of Flagstead!',
+      'success',
+      bld.x,
+      bld.y
+    );
+  } else if (newFaction === FACTION.PLAYER) {
     emitSound(state, 'capture', bld.x, bld.y);
     pushNotification(state, `You captured an enemy ${def.name}! Connect it to your road network.`, 'success', bld.x, bld.y);
   } else if (oldFaction === FACTION.PLAYER) {

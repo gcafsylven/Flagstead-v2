@@ -1592,6 +1592,10 @@ export function createScene3D(container, initialState, callbacks = {}) {
       testMode: !!state.testMode,
       roadLocked: !!ui.roadLockedAfterBuild,
       roadSuggestionsCount: roadSuggestions.length,
+      isTutorial: !!state.scenario?.isTutorial,
+      tutorialStep: state.tutorial ? state.tutorial.stepIndex : -1,
+      tutorialCompleted: !!state.tutorial?.completed,
+      winner: state.winner,
     };
   }
 
@@ -1610,6 +1614,14 @@ export function createScene3D(container, initialState, callbacks = {}) {
       }
     },
     focusOnHQ,
+    focusOnTile: (gx, gy, zoom = 1.0) => {
+      const p = gridTo3D(state.map, gx, gy);
+      camState.target.set(p.x, p.y * 0.5, p.z + 0.8);
+      if (typeof zoom === 'number' && !Number.isNaN(zoom)) {
+        camState.zoom = Math.max(0.45, Math.min(2.6, zoom));
+      }
+      applyCamera();
+    },
     focusOnAI: () => {
       const hq = findHQ(state, FACTION.AI);
       if (hq) {
@@ -1675,13 +1687,13 @@ export function createScene3D(container, initialState, callbacks = {}) {
     },
     setTargetSoldiersSelected: (n) => {
       if (ui.selected?.type === 'building') {
-        setBuildingTargetSoldiers(state, ui.selected.id, n, FACTION.PLAYER);
+        setBuildingTargetSoldiers(state, ui.selected.id, FACTION.PLAYER, n);
         callbacks.onSelect?.(ui.selected);
       }
     },
     enqueueToolSelected: (tool) => {
       if (ui.selected?.type === 'building') {
-        enqueueToolOrder(state, ui.selected.id, tool, FACTION.PLAYER);
+        enqueueToolOrder(state, ui.selected.id, FACTION.PLAYER, tool);
         callbacks.onSelect?.(ui.selected);
       }
     },
@@ -1693,8 +1705,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
     },
     launchAttackSelected: (count) => {
       if (ui.selected?.type === 'building') {
-        const res = launchAttack(state, ui.selected.id, count, FACTION.PLAYER);
-        callbacks.onToast?.(res?.ok ? `Attack launched with ${count} soldiers!` : (res?.reason || 'Cannot attack.'), res?.ok ? 'success' : 'warning');
+        const res = launchAttack(state, ui.selected.id, FACTION.PLAYER, count);
+        const sent = res?.sent || count;
+        callbacks.onToast?.(res?.ok ? `Attack launched with ${sent} soldier${sent > 1 ? 's' : ''}!` : (res?.reason || 'Cannot attack.'), res?.ok ? 'success' : 'warning');
         callbacks.onSelect?.(ui.selected);
       }
     },

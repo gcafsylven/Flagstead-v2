@@ -19,12 +19,16 @@ import {
 import { evaluateSite } from './mapGen.js';
 import { getBuildingUnlockStatus, getCategoryUnlockStatus } from './unlocks.js';
 import {
+  advanceTutorialManual,
   getAvailableAttackers,
+  getCurrentTutorialStep,
   getFactionMilitarySummary,
   getFactionPopulationSummary,
   getFactionTotalGoods,
   getMineVeinInfo,
+  getTutorialStepStatus,
 } from './simulation.js';
+import { TUTORIAL_STEPS } from './tutorial.js';
 import { ASSET_QUERY } from './version.js';
 
 const ICON_BASE = new URL('../assets/icons/buildings/', import.meta.url).href;
@@ -57,12 +61,26 @@ export function createUI3D(stateGetter, sceneApi, actions) {
   const roadLockText = document.getElementById('v2-road-lock-text');
   const cancelRoadLockBtn = document.getElementById('btn-cancel-road-lock');
   const testModeBtn = document.getElementById('menu-test-mode');
+  const tutCard = document.getElementById('v2-tutorial-card');
+  const tutStepPill = document.getElementById('tut-step-pill');
+  const tutProgressFill = document.getElementById('tut-progress-fill');
+  const tutTitle = document.getElementById('tut-title');
+  const tutBody = document.getElementById('tut-body');
+  const tutStatus = document.getElementById('tut-status');
+  const tutNextBtn = document.getElementById('btn-tut-next');
+  const tutFocusBtn = document.getElementById('btn-tut-focus');
+  const tutExitBtn = document.getElementById('btn-tut-exit');
+  const tutCollapseBtn = document.getElementById('btn-tut-collapse');
+  const tutVictoryEl = document.getElementById('v2-tutorial-victory');
+  const tutPlayRandomBtn = document.getElementById('btn-tut-play-random');
+  const tutKeepPlayingBtn = document.getElementById('btn-tut-keep-playing');
   let openSize = null;
   let toastTimer = null;
   let longPress = null;
   let suppressClickUntil = 0;
   let lastPopupSel = null;
   let lastPopupHtml = '';
+  let lastTutStepIdx = -1;
 
   function setRoadLockUI(locked, buildingName = '') {
     if (roadLockBar) {
@@ -658,6 +676,10 @@ export function createUI3D(stateGetter, sceneApi, actions) {
     menuEl.classList.add('hidden');
     sceneApi.focusOnHQ();
   });
+  menuEl.querySelector('#menu-tutorial')?.addEventListener('click', () => {
+    menuEl.classList.add('hidden');
+    actions.startTutorial?.();
+  });
   menuEl.querySelector('#menu-new-map')?.addEventListener('click', () => {
     menuEl.classList.add('hidden');
     actions.newMap();
@@ -670,5 +692,131 @@ export function createUI3D(stateGetter, sceneApi, actions) {
     });
   });
 
-  return { showToast, renderPopup, refreshPopup, renderDrawer, updateResources, syncSpeedButtons, setRoadLockUI, syncTestModeUI };
+  function updateTutorialUI() {
+    const state = stateGetter();
+    const tut = state?.tutorial;
+    topBar.querySelectorAll('.v2-cat-btn[data-size]').forEach((b) => b.classList.remove('tut-pulse'));
+
+    if (!tut) {
+      tutCard?.classList.add('hidden');
+      tutVictoryEl?.classList.add('hidden');
+      lastTutStepIdx = -1;
+      return;
+    }
+
+    if (tut.completed && !tut.victoryDismissed) {
+      tutCard?.classList.add('hidden');
+      tutVictoryEl?.classList.remove('hidden');
+      if (lastTutStepIdx !== tut.stepIndex) {
+        lastTutStepIdx = tut.stepIndex;
+        syncCategoryLocks();
+        renderDrawer();
+      }
+      return;
+    }
+
+    tutVictoryEl?.classList.add('hidden');
+    if (!tut.active) {
+      tutCard?.classList.add('hidden');
+      return;
+    }
+
+    const step = getCurrentTutorialStep(state);
+    if (!step) {
+      tutCard?.classList.add('hidden');
+      return;
+    }
+
+    if (lastTutStepIdx !== tut.stepIndex) {
+      lastTutStepIdx = tut.stepIndex;
+      syncCategoryLocks();
+      if (openSize) renderDrawer();
+    }
+
+    if (tut.pendingAutoFocus) {
+      const af = tut.pendingAutoFocus;
+      tut.pendingAutoFocus = null;
+      sceneApi.refreshFog?.();
+      sceneApi.focusOnTile?.(af.x, af.y, af.zoom ?? 1.0);
+    }
+
+    tutCard?.classList.remove('hidden');
+    const total = TUTORIAL_STEPS.length;
+    if (tutStepPill) tutStepPill.textContent = `Step ${tut.stepIndex + 1} / ${total}`;
+    if (tutProgressFill) tutProgressFill.style.width = `${Math.round((tut.stepIndex / total) * 100)}%`;
+    if (tutTitle) tutTitle.textContent = step.title;
+    if (tutBody) tutBody.textContent = step.body;
+    if (tutStatus) tutStatus.textContent = getTutorialStepStatus(state);
+
+    if (tutNextBtn) {
+      tutNextBtn.classList.toggle('hidden', !step.manualNext);
+      if (step.nextLabel) tutNextBtn.textContent = step.nextLabel;
+    }
+    if (tutFocusBtn) {
+      const hasFocus = typeof step.focusTarget === 'function';
+      tutFocusBtn.classList.toggle('hidden', !hasFocus);
+      if (hasFocus) tutFocusBtn.textContent = `📍 ${step.focusLabel || 'Show on Map'}`;
+    }
+
+    if (step.categoryHint && !sceneApi.getUIState().roadLockedAfterBuild && openSize !== sizeMap[step.categoryHint]) {
+      const targetType = step.allowedBuildings?.[0];
+      const alreadyPlaced = targetType
+        ? [...state.buildings.values()].some((b) => b.faction === FACTION.PLAYER && b.type === targetType)
+        : false;
+      if (!alreadyPlaced) {
+        topBar.querySelector(`.v2-cat-btn[data-size="${step.categoryHint}"]`)?.classList.add('tut-pulse');
+      }
+    }
+  }
+
+  tutNextBtn?.addEventListener('click', () => {
+    const state = stateGetter();
+    if (advanceTutorialManual(state)) {
+      syncCategoryLocks();
+      if (openSize) renderDrawer();
+      updateTutorialUI();
+    }
+  });
+  tutFocusBtn?.addEventListener('click', () => {
+    const state = stateGetter();
+    const step = getCurrentTutorialStep(state);
+    const pt = step?.focusTarget?.(state);
+    if (pt) sceneApi.focusOnTile?.(pt.x, pt.y, 1.0);
+  });
+  tutCollapseBtn?.addEventListener('click', () => {
+    const collapsed = tutCard?.classList.toggle('collapsed');
+    if (tutCollapseBtn) tutCollapseBtn.textContent = collapsed ? '+' : '−';
+  });
+  tutExitBtn?.addEventListener('click', () => {
+    actions.newMap();
+  });
+  tutPlayRandomBtn?.addEventListener('click', () => {
+    tutVictoryEl?.classList.add('hidden');
+    actions.newMap();
+  });
+  tutKeepPlayingBtn?.addEventListener('click', () => {
+    const state = stateGetter();
+    if (state?.tutorial) {
+      state.tutorial.victoryDismissed = true;
+      state.tutorial.active = false;
+      state.winner = null;
+    }
+    tutVictoryEl?.classList.add('hidden');
+    syncCategoryLocks();
+    renderDrawer();
+    updateTutorialUI();
+    showToast('Sandbox unlocked — keep building!', 'success');
+  });
+
+  return {
+    showToast,
+    renderPopup,
+    refreshPopup,
+    renderDrawer,
+    updateResources,
+    updateTutorialUI,
+    syncSpeedButtons,
+    setRoadLockUI,
+    syncTestModeUI,
+  };
 }

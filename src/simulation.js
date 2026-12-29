@@ -8,6 +8,7 @@ import { runEconomyDispatch } from './sim/logistics.js';
 import { updateSettlers } from './sim/settlers.js';
 import { recomputeBorders, recomputeVision } from './sim/territory.js';
 import { updateNatureGrowth, updateWildlife } from './sim/wildlife.js';
+import { updateTutorial } from './tutorial.js';
 
 export function stepSimulation(state, dt) {
   if (state.paused || state.winner !== null) return;
@@ -67,6 +68,10 @@ export function stepSimulation(state, dt) {
     recomputeSiteCache(state, FACTION.PLAYER);
     state.sitesDirty = false;
   }
+
+  if (state.tutorial?.active) {
+    updateTutorial(state);
+  }
 }
 
 export {
@@ -106,3 +111,8 @@ export {
 } from './sim/shared.js';
 export { recomputeBorders, recomputeVision } from './sim/territory.js';
 export { setAllMilitaryGold } from './sim/logistics.js';
+export {
+  advanceTutorialManual,
+  getCurrentTutorialStep,
+  getTutorialStepStatus,
+} from './tutorial.js';

@@ -340,6 +340,20 @@ body.pre-game #v2-game-menu {
   filter: brightness(1.1);
   transform: translateY(-1px);
 }
+.welcome-mode-btn.tutorial-btn {
+  background: linear-gradient(180deg, #a37332, #6e4a1b);
+  border-color: #f0cb75;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+.welcome-mode-btn.tutorial-btn:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+.wm-badge.guided {
+  background: rgba(255, 224, 140, 0.25);
+  color: #fff2c2;
+  border: 1px solid rgba(255, 224, 140, 0.55);
+}
 .welcome-mode-btn.disabled,
 .welcome-mode-btn:disabled {
   background: linear-gradient(180deg, #4f4e4b, #393836);
@@ -424,4 +438,113 @@ body.pre-game #v2-game-menu {
 }
 @media (max-width: 768px) {
   #v2-road-lock-bar { top: 50px; font-size: 11px; padding: 6px 8px 6px 11px; }
+}
+
+/* ===== Guided Tutorial HUD Card & Category Pulse ===== */
+@keyframes tutPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(250, 211, 102, 0.85); border-color: #ffe07d; }
+  50% { box-shadow: 0 0 0 5px rgba(250, 211, 102, 0.0); border-color: #fff3bd; }
+}
+.v2-cat-btn.tut-pulse {
+  animation: tutPulse 1.6s ease-in-out infinite;
+  border-color: #ffe07d !important;
+}
+#v2-tutorial-card {
+  position: fixed; bottom: 48px; right: 12px; z-index: 24;
+  width: min(330px, calc(100vw - 20px));
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 2px solid #d4a659;
+  background: linear-gradient(180deg, rgba(64, 45, 25, 0.96), rgba(40, 28, 15, 0.95));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 228, 172, 0.2);
+  color: #f6edd8;
+}
+.tut-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 6px;
+}
+.tut-pill {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+  padding: 2px 8px; border-radius: 99px;
+  background: rgba(240, 203, 92, 0.22); color: #ffe8a3; border: 1px solid rgba(240, 203, 92, 0.55);
+}
+.tut-min-btn {
+  width: 24px; height: 22px; border-radius: 5px;
+  border: 1px solid #a8824f; background: #6b4928; color: #fff2d6;
+  font-size: 14px; font-weight: 800; line-height: 1; cursor: pointer;
+}
+.tut-progress {
+  width: 100%; height: 5px; border-radius: 99px;
+  background: rgba(0, 0, 0, 0.42); overflow: hidden; margin-bottom: 8px;
+}
+#tut-progress-fill {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, #e5b84b, #8df0ec);
+  transition: width 0.25s ease;
+}
+#v2-tutorial-card.collapsed #tut-body-wrap { display: none; }
+#v2-tutorial-card.collapsed .tut-progress { margin-bottom: 0; }
+.tut-title {
+  font-size: 14px; font-weight: 800; color: #ffebb0; margin-bottom: 4px;
+}
+.tut-body {
+  font-size: 12px; line-height: 1.42; color: #efe0bf; margin-bottom: 7px;
+}
+.tut-status {
+  font-size: 11.5px; font-weight: 700; color: #9ff5ef;
+  padding: 5px 8px; border-radius: 6px;
+  background: rgba(31, 78, 76, 0.45); border: 1px solid rgba(141, 240, 236, 0.35);
+  margin-bottom: 8px;
+}
+.tut-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.tut-btn {
+  border: 1px solid #b58d58;
+  background: linear-gradient(180deg, #876037, #614222);
+  color: #fff3da; font-size: 12px; font-weight: 700;
+  padding: 6px 11px; border-radius: 6px; cursor: pointer;
+}
+.tut-btn:hover { filter: brightness(1.13); }
+.tut-btn.primary {
+  background: linear-gradient(180deg, #3c9b98, #246462);
+  border-color: #8df0ec;
+  flex: 1;
+}
+.tut-btn.ghost {
+  background: transparent;
+  border-color: rgba(181, 141, 88, 0.45);
+  color: #dcc69b;
+  margin-left: auto;
+  padding: 5px 9px;
+}
+
+/* ===== Tutorial Victory Modal ===== */
+#v2-tutorial-victory {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: rgba(16, 14, 10, 0.68);
+  backdrop-filter: blur(4px);
+}
+.tut-vic-card {
+  width: min(420px, 100%);
+  padding: 26px 24px 22px;
+  border-radius: 16px;
+  border: 2px solid #f0cb75;
+  background: linear-gradient(180deg, rgba(66, 46, 26, 0.97), rgba(38, 26, 14, 0.99));
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+  text-align: center;
+}
+.tut-vic-title {
+  font-size: 24px; font-weight: 900; color: #ffebb0; margin: 6px 0 8px;
+}
+.tut-vic-desc {
+  font-size: 13px; color: #e8d6b2; line-height: 1.45; margin-bottom: 18px;
+}
+.tut-vic-actions {
+  display: flex; flex-direction: column; gap: 9px;
+}
+@media (max-width: 768px) {
+  #v2-tutorial-card { top: 52px; bottom: auto; right: 8px; left: 8px; width: auto; padding: 8px 10px; }
+  .tut-body { font-size: 11.5px; }
 }

@@ -2,6 +2,7 @@
 
 import { BUILDING_DEFS, FACTION, GOODS, GOOD_LIST, INITIAL_HQ_GOODS, OBJECT_TYPE, SOLDIER_RANKS, TOOL_LIST, getSENeighbor } from '../constants.js';
 import { createMap, recomputeSiteCache } from '../mapGen.js';
+import { createTutorialState } from '../tutorial.js';
 import { recomputeBorders, recomputeVision } from './territory.js';
 import { spawnInitialWildlife } from './wildlife.js';
 
@@ -56,8 +57,14 @@ export function createGameState(scenario) {
   // Place Player Headquarters
   placeInitialHQ(state, map.playerStart.x, map.playerStart.y, FACTION.PLAYER);
 
-  // Place Rival AI Headquarters if scenario has AI
-  if (scenario.hasAI) {
+  // Place passive Tutorial Enemy Barracks (1 Private soldier) OR Rival AI Headquarters
+  if (scenario.isTutorial) {
+    state.policies.military.defaultTargetSoldiers = 3;
+    state.policies.military.autoRecruit = false;
+    const enemyBarracks = placeTutorialEnemyBarracks(state, map.aiStart.x, map.aiStart.y);
+    state.tutorialEnemyBarracksId = enemyBarracks.id;
+    state.tutorial = createTutorialState();
+  } else if (scenario.hasAI) {
     placeInitialHQ(state, map.aiStart.x, map.aiStart.y, FACTION.AI);
   }
 
@@ -70,7 +77,9 @@ export function createGameState(scenario) {
 
   pushNotification(
     state,
-    'Welcome, Governor! Build a Woodcutter, Sawmill & Quarry, then connect flags with roads.',
+    scenario.isTutorial
+      ? 'Welcome to the Flagstead Tutorial! Follow the guided steps on the right.'
+      : 'Welcome, Governor! Build a Woodcutter, Sawmill & Quarry, then connect flags with roads.',
     'info'
   );
 
@@ -199,20 +208,41 @@ export function placeInitialHQ(state, x, y, faction) {
     stock[g] = INITIAL_HQ_GOODS[g] || 0;
   }
 
-  // Starting garrison: 8 Privates, 2 Corporals, 1 Sergeant
-  const soldiers = [
-    createSoldier(2),
-    createSoldier(1),
-    createSoldier(1),
-    createSoldier(0),
-    createSoldier(0),
-    createSoldier(0),
-    createSoldier(0),
-    createSoldier(0),
-    createSoldier(0),
-    createSoldier(0),
-    createSoldier(0),
-  ];
+  // In Tutorial mode: generous building supplies, zero weapon/beer stock (no surprise auto-recruits),
+  // and strictly 5 soldiers (2 Privates stay in HQ reserve; 2 Corporals + 1 Sergeant pop into Guardhouse -> 2 attackers!)
+  let soldiers;
+  if (state.scenario?.isTutorial && faction === FACTION.PLAYER) {
+    stock[GOODS.WOOD] = 24;
+    stock[GOODS.PLANK] = 44;
+    stock[GOODS.STONE] = 36;
+    stock[GOODS.MEAL] = 10;
+    stock[GOODS.WATER] = 8;
+    stock[GOODS.SWORD] = 0;
+    stock[GOODS.SHIELD] = 0;
+    stock[GOODS.BEER] = 0;
+    soldiers = [
+      createSoldier(0),
+      createSoldier(0),
+      createSoldier(1),
+      createSoldier(1),
+      createSoldier(2),
+    ];
+  } else {
+    // Starting garrison: 8 Privates, 2 Corporals, 1 Sergeant
+    soldiers = [
+      createSoldier(2),
+      createSoldier(1),
+      createSoldier(1),
+      createSoldier(0),
+      createSoldier(0),
+      createSoldier(0),
+      createSoldier(0),
+      createSoldier(0),
+      createSoldier(0),
+      createSoldier(0),
+      createSoldier(0),
+    ];
+  }
 
   const bld = {
     id: bldId,
@@ -243,6 +273,66 @@ export function placeInitialHQ(state, x, y, faction) {
     activeDefenderId: null,
     toolQueue: [],
     isWorking: true,
+    missingTool: null,
+  };
+  state.buildings.set(bldId, bld);
+  state.buildingAt.set(i, bldId);
+  return bld;
+}
+
+export function placeTutorialEnemyBarracks(state, x, y) {
+  const { map } = state;
+  const i = map.idx(x, y);
+  map.objectType[i] = OBJECT_TYPE.NONE;
+
+  const se = getSENeighbor(x, y);
+  const seIdx = map.idx(se.x, se.y);
+  map.objectType[seIdx] = OBJECT_TYPE.NONE;
+
+  const flagId = allocId(state);
+  const bldId = allocId(state);
+
+  const flag = {
+    id: flagId,
+    x: se.x,
+    y: se.y,
+    faction: FACTION.AI,
+    buildingId: bldId,
+    roads: new Set(),
+    goods: [],
+  };
+  state.flags.set(flagId, flag);
+  state.flagAt.set(seIdx, flagId);
+
+  const bld = {
+    id: bldId,
+    type: 'barracks',
+    x,
+    y,
+    faction: FACTION.AI,
+    flagId,
+    state: 'active',
+    buildProgress: 1,
+    buildCostDelivered: { plank: 0, stone: 0 },
+    buildCostOrdered: { plank: 0, stone: 0 },
+    builderId: null,
+    workerId: null,
+    workerPresent: false,
+    inputStock: {},
+    inputOrdered: {},
+    workTimer: 0,
+    paused: false,
+    altOutputIndex: 0,
+    soldiers: [createSoldier(0)],
+    targetSoldiers: 1,
+    soldiersOrdered: 0,
+    goldAllowed: false,
+    goldOrdered: 0,
+    depleted: false,
+    animPhase: 0,
+    activeDefenderId: null,
+    toolQueue: [],
+    isWorking: false,
     missingTool: null,
   };
   state.buildings.set(bldId, bld);

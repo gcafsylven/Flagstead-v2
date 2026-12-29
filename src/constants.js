@@ -814,6 +814,18 @@ export const SCENARIOS = [
   },
 ];
 
+export const TUTORIAL_SCENARIO = {
+  id: 'tutorial',
+  name: 'Tutorial Island',
+  description: 'Guided step-by-step introduction: resources, roads, fishing, meat smoking, population growth, and capturing an enemy barracks.',
+  width: 68,
+  height: 68,
+  hasAI: false,
+  isTutorial: true,
+  climate: 'diverse',
+  seed: 2027,
+};
+
 // Initial Headquarters inventory (1 starter Donkey only — breed more in a Donkey Farm! Plus starter tools!)
 export const INITIAL_HQ_GOODS = {
   [GOODS.WOOD]: 18,
