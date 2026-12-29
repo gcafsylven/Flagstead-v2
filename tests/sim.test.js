@@ -902,11 +902,16 @@ function runTests() {
   const noSignRes = placeBuilding(slowRoadState, 'coal_mine', mineSpot.x, mineSpot.y, FACTION.PLAYER);
   assert.equal(noSignRes.ok, false, 'Mine must NOT build on mountain without a geologist sign');
   assert.ok(/geologist/i.test(noSignRes.reason), `Mine rejection must warn to send a geologist, got "${noSignRes.reason}"`);
-  slowRoadState.map.objectType[mineSpot.idx] = OBJECT_TYPE.SIGN;
+  slowRoadState.map.signMineral[mineSpot.idx] = 99;
+  const emptySignRes = placeBuilding(slowRoadState, 'coal_mine', mineSpot.x, mineSpot.y, FACTION.PLAYER);
+  assert.equal(emptySignRes.ok, false, 'Mine must NOT build on a prospected-empty mountain sign');
+  assert.ok(/no matching/i.test(emptySignRes.reason), `Empty sign rejection must report no matching ore, got "${emptySignRes.reason}"`);
+  slowRoadState.map.objectType[mineSpot.idx] = OBJECT_TYPE.NONE;
   slowRoadState.map.signMineral[mineSpot.idx] = MINERAL.COAL;
   slowRoadState.map.mineralAmount[mineSpot.idx] = 40;
   const signedRes = placeBuilding(slowRoadState, 'coal_mine', mineSpot.x, mineSpot.y, FACTION.PLAYER);
   assert.equal(signedRes.ok, true, `Mine MUST build when matching COAL geologist sign is present: ${signedRes.reason || 'ok'}`);
+  assert.equal(slowRoadState.map.signMineral[mineSpot.idx], MINERAL.NONE, 'Building a mine must clear its consumed sign');
 
   // Verify road clearance blocks roads cutting right across HQ roof/walls
   assert.equal(isTileUnderBuilding(slowRoadState, srHQ.x + 1, srHQ.y), true, 'HQ East wall tile must be blocked from roads');

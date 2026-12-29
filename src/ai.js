@@ -119,7 +119,7 @@ function runAIBuildOrder(state, ai) {
           for (const f of netFlags) {
             for (const nb of getNeighbors(f.x, f.y, state.map.width, state.map.height)) {
               const ni = state.map.idx(nb.x, nb.y);
-              if (state.map.terrain[ni] === TERRAIN.MOUNTAIN && state.map.objectType[ni] !== OBJECT_TYPE.SIGN) {
+              if (state.map.terrain[ni] === TERRAIN.MOUNTAIN && state.map.signMineral[ni] === 0) {
                 const d = gridDist(f.x, f.y, hq.x, hq.y);
                 if (d < bestDist) { bestDist = d; bestFlag = f; }
               }

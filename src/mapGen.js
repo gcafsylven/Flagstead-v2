@@ -21,7 +21,6 @@ export function hasMatchingMineSign(map, idx, type) {
   const reqMineral = MINE_MINERAL_MAP[type];
   if (!reqMineral || !map) return false;
   return (
-    map.objectType[idx] === OBJECT_TYPE.SIGN &&
     map.signMineral[idx] === reqMineral &&
     map.mineralAmount[idx] > 0
   );

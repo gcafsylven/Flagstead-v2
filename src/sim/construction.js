@@ -318,7 +318,7 @@ export function placeBuilding(state, type, x, y, faction) {
   if (def.size === SITE_TYPE.MINE) {
     const { map } = state;
     const mIdx = map.idx(x, y);
-    if (map.objectType[mIdx] !== OBJECT_TYPE.SIGN) {
+    if (!map.signMineral[mIdx]) {
       return { ok: false, reason: 'Send out a Geologist from a nearby flag to prospect this mountain first!' };
     }
     if (!hasMatchingMineSign(map, mIdx, type)) {

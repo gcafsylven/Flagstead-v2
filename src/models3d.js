@@ -2,6 +2,7 @@
 // Drop any exported Blender .glb into v2/assets/models/<key>.glb and it automatically replaces the fallback!
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS } from './constants.js';
 import { hashInt } from './worldMath.js';
@@ -11,6 +12,7 @@ const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const tunicMatCache = new Map(); // hex -> cloned MAT_Tunic THREE.Material
 const gltfLoader = new GLTFLoader();
+gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 
 // Shared Flagstead PBR diorama material palette (vibrant HQ terracotta, teal timber, warm plaster, carved stone)
 const MATS = {
@@ -76,8 +78,8 @@ function enableShadows(obj) {
   return obj;
 }
 
-// Attempt to load optional Blender .glb from v2/assets/models/<key>.glb and auto-normalize pivot & scale
-export async function tryLoadGlb(key, targetHeight = 2.4) {
+// Attempt to load optional Tripo/Blender .glb (supports EXT_meshopt_compression natively!)
+export async function tryLoadGlb(key, targetHeight = 2.4, opts = {}) {
   if (glbCache.has(key)) return glbCache.get(key);
   const url = `./assets/models/${key}.glb?v=${MODEL_VERSION}`;
   try {
@@ -96,8 +98,12 @@ export async function tryLoadGlb(key, targetHeight = 2.4) {
     const scale = size.y > 0.001 ? targetHeight / size.y : 1;
     root.scale.setScalar(scale);
     root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+    const pivot = new THREE.Group();
+    pivot.add(root);
+    if (opts.rotY) pivot.rotation.y = opts.rotY;
+    if (opts.yOffset) pivot.position.y = opts.yOffset;
     const wrap = new THREE.Group();
-    wrap.add(root);
+    wrap.add(pivot);
     enableShadows(wrap);
     glbCache.set(key, wrap);
     return wrap;
