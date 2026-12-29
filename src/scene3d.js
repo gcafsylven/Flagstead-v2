@@ -5,7 +5,7 @@ import { hasMatchingMineSign } from './mapGen.js';
 import { diagnoseRoadFailure, findRoadPath } from './pathfinding.js';
 import { buildRoad, callGeologist, demolishBuilding, findHQ, placeBuilding, placeFlag, toggleBuildingPause } from './simulation.js';
 import { createRendererAndLighting } from './lighting3d.js';
-import { buildNatureInstanced, createAnimalMesh3D, createBuildingMesh3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, hasLoadedAnimalGlb, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadAnimalGlbs, preloadBuildingGlbs, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime } from './models3d.js';
+import { buildNatureInstanced, createAnimalMesh3D, createBuildingMesh3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, getLoadedTreeMask, hasLoadedAnimalGlb, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadAnimalGlbs, preloadBuildingGlbs, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime, updateTreeWindTime } from './models3d.js';
 import { buildBuildingYardsMesh, buildRoadsMesh, buildTerrain3D, buildTerritoryBorderMesh } from './terrain3d.js';
 import { WATER_LEVEL, gridTo3D, worldToNearestGrid } from './worldMath.js';
 
@@ -159,7 +159,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     const os = state.map.objectStage;
     const sm = state.map.signMineral;
     const ss = state.map.signSize;
-    let h = 0;
+    let h = getLoadedTreeMask();
     for (let i = 0; i < ot.length; i++) {
       h = (Math.imul(h, 31) + ot[i] * 7 + os[i] * 3 + (sm ? sm[i] * 13 + ss[i] * 5 : 0)) | 0;
     }
@@ -323,6 +323,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
 
     // 2. Flags (shader-driven waving cloth + waiting 3D goods on flag pads!)
     updateFlagWindTime(time);
+    updateTreeWindTime(time);
     for (const [id, flag] of state.flags) {
       let mesh = flagMeshes.get(id);
       if (!mesh) {

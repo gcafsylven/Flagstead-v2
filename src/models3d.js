@@ -7,7 +7,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS, MINERAL } from './constants.js';
 import { hashInt } from './worldMath.js';
 
-const MODEL_VERSION = '13';
+const MODEL_VERSION = '14';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const animalGlbCache = new Map(); // kind -> { root, clips, scale, yOff } | null
@@ -180,12 +180,62 @@ export const BUILDING_MODEL_SPECS = {
 
 // Pre-wired Tripo/Blender tree GLB specs — automatically replaces procedural trees once placed in assets/models/
 export const TREE_MODEL_SPECS = {
-  tree_pine:   { height: 2.95 },
-  tree_oak:    { height: 2.75 },
-  tree_birch:  { height: 2.85 },
-  tree_autumn: { height: 2.70 },
-  tree_palm:   { height: 2.80 },
+  tree_pine:   { height: 3.15 },
+  tree_oak:    { height: 2.95 },
+  tree_birch:  { height: 3.05 },
+  tree_autumn: { height: 2.90 },
+  tree_palm:   { height: 2.95 },
 };
+
+const TREE_KEYS = Object.keys(TREE_MODEL_SPECS);
+
+export function getLoadedTreeMask() {
+  let mask = 0;
+  for (let i = 0; i < TREE_KEYS.length; i++) {
+    if (glbCache.get(TREE_KEYS[i])) mask |= (1 << i);
+  }
+  return mask;
+}
+
+const treeWindUniform = { value: 0 };
+export function updateTreeWindTime(time) {
+  treeWindUniform.value = time;
+}
+
+const windMatPatched = new WeakSet();
+function patchTreeMaterialWind(mat, maxH = 3.0) {
+  if (!mat || windMatPatched.has(mat)) return mat;
+  // Clone once so non-tree materials are never affected
+  const wm = mat.clone();
+  wm.roughness = Math.max(wm.roughness ?? 0.85, 0.78);
+  wm.onBeforeCompile = (shader) => {
+    shader.uniforms.uTreeWindTime = treeWindUniform;
+    shader.uniforms.uTreeMaxH = { value: Math.max(1.0, maxH) };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTreeWindTime;
+        uniform float uTreeMaxH;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float tPhase = instanceMatrix[3].x * 0.73 + instanceMatrix[3].z * 0.57;
+        #else
+          float tPhase = modelMatrix[3].x * 0.73 + modelMatrix[3].z * 0.57;
+        #endif
+        float hMask = smoothstep(0.28, 1.0, clamp(position.y / uTreeMaxH, 0.0, 1.0));
+        float gust = sin(uTreeWindTime * 1.45 + tPhase) * 0.028 + sin(uTreeWindTime * 2.95 + tPhase * 1.7 + position.x * 2.2) * 0.011;
+        transformed.x += gust * hMask;
+        transformed.z += sin(uTreeWindTime * 1.15 + tPhase * 1.3 + position.z * 2.0) * 0.018 * hMask;`
+      );
+  };
+  wm.customProgramCacheKey = () => `flagstead-tree-breeze-v1-${Math.round(maxH * 10)}`;
+  windMatPatched.add(wm);
+  return wm;
+}
 
 export async function preloadTreeGlbs() {
   await Promise.allSettled(
@@ -753,10 +803,17 @@ const treeShadowMat = new THREE.MeshBasicMaterial({
 function addGlbTreeInstances(group, key, items, map, gridTo3DFn, dummy) {
   const cached = glbCache.get(key);
   if (!cached || !items.length) return false;
+  const specH = TREE_MODEL_SPECS[key]?.height || 2.95;
   const meshes = [];
   cached.updateMatrixWorld(true);
   cached.traverse((c) => {
     if (c.isMesh && c.geometry) {
+      if (!c.userData.__windPatched) {
+        c.material = Array.isArray(c.material)
+          ? c.material.map((m) => patchTreeMaterialWind(m, specH))
+          : patchTreeMaterialWind(c.material, specH);
+        c.userData.__windPatched = true;
+      }
       meshes.push({ geo: c.geometry, mat: c.material, localMat: c.matrixWorld.clone() });
     }
   });
