@@ -580,6 +580,19 @@ export function createMap(scenario) {
     return false;
   };
 
+  // Prevent trees/palms from ever spawning inside water or dangling right over the wet waterline
+  const isTooCloseToWaterForTree = (x, y) => {
+    const i = idx(x, y);
+    const t = terrain[i];
+    if (isWaterTerrain(t) || elevation[i] < 1.0) return true;
+    if (t === TERRAIN.SAND || elevation[i] < 1.45) {
+      for (const nb of getNeighbors(x, y, width, height)) {
+        if (isWaterTerrain(terrain[idx(nb.x, nb.y)])) return true;
+      }
+    }
+    return false;
+  };
+
   // Place varied biome-specific forests (6 tree species!), granite boulders, AND rich natural scenic details
   // (animal bones, mushrooms, wildflowers, swamp reeds, cacti, fallen mossy logs, weathered stones)!
   for (let y = 3; y < height - 3; y++) {
@@ -647,7 +660,7 @@ export function createMap(scenario) {
       }
 
       if (t === TERRAIN.SAND) {
-        if (r < 0.075 && climate !== 'nordic') {
+        if (r < 0.075 && climate !== 'nordic' && !isTooCloseToWaterForTree(x, y)) {
           objectType[i] = OBJECT_TYPE.TREE_PALM;
           objectStage[i] = 3;
         } else if (r < 0.135) {
@@ -950,11 +963,16 @@ export function createMap(scenario) {
   }
 
   // Final defensive cleanup: guarantee zero random objects inside or bordering mountain mine areas,
-  // and zero trees directly touching granite quarry formations!
+  // zero trees standing in or overhanging water, and zero trees directly touching granite quarry formations!
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = idx(x, y);
       if (isMountainOrRim(x, y)) {
+        objectType[i] = OBJECT_TYPE.NONE;
+        objectStage[i] = 0;
+        continue;
+      }
+      if (isTree(objectType[i]) && isTooCloseToWaterForTree(x, y)) {
         objectType[i] = OBJECT_TYPE.NONE;
         objectStage[i] = 0;
         continue;
@@ -1047,17 +1065,30 @@ export function isTileUnderBuilding(state, x, y) {
     }
   }
 
+  // 3. Reject any tile physically inside a nearby building's 3D XZ footprint circle (except its SE entrance flag)
+  const p = gridToXZLocal(x, y);
+  for (const bld of state.buildings.values()) {
+    if (Math.abs(bld.x - x) > 3 || Math.abs(bld.y - y) > 3) continue;
+    const se = getSENeighbor(bld.x, bld.y);
+    if (x === se.x && y === se.y) continue;
+    const { cx, cz, r } = getBuildingFootprintXZ(bld);
+    const rr = r - 0.12;
+    const dx = p.x - cx;
+    const dz = p.z - cz;
+    if (dx * dx + dz * dz < rr * rr) return true;
+  }
+
   return false;
 }
 
 // 3D world XZ building center offsets matching BUILDING_MODEL_SPECS in models3d.js
 const BLD_OFFSET_XZ = {
-  headquarters: { back: 0.95, side: -0.35, r: 2.15 },
-  fortress:     { back: 0.45, side: 0.0,   r: 1.62 },
-  farm:         { back: 0.40, side: 0.0,   r: 1.58 },
-  storehouse:   { back: 0.35, side: 0.0,   r: 1.42 },
-  pigfarm:      { back: 0.35, side: 0.0,   r: 1.48 },
-  donkeyfarm:   { back: 0.35, side: 0.0,   r: 1.48 },
+  headquarters: { back: 0.95, side: -0.35, r: 2.40 },
+  fortress:     { back: 0.45, side: 0.0,   r: 1.72 },
+  farm:         { back: 0.40, side: 0.0,   r: 1.65 },
+  storehouse:   { back: 0.35, side: 0.0,   r: 1.48 },
+  pigfarm:      { back: 0.35, side: 0.0,   r: 1.55 },
+  donkeyfarm:   { back: 0.35, side: 0.0,   r: 1.55 },
 };
 
 function gridToXZLocal(gx, gy) {
@@ -1071,9 +1102,9 @@ function getBuildingFootprintXZ(bld) {
   const back = preset?.back || 0;
   const side = preset?.side || 0;
   const r = preset?.r ?? (
-    def?.size === SITE_TYPE.LARGE ? 1.58
-      : def?.size === SITE_TYPE.MEDIUM ? 1.35
-        : 1.08
+    def?.size === SITE_TYPE.LARGE ? 1.65
+      : def?.size === SITE_TYPE.MEDIUM ? 1.36
+        : 1.10
   );
   return {
     cx: base.x + (-0.5 * back + 0.866 * side),
@@ -1092,23 +1123,27 @@ function segToPointDistSq(ax, az, bx, bz, px, pz) {
 }
 
 // Reject any road segment that passes inside a 3D building's physical footprint radius
-// (while always allowing clean outbound edges from a building's own SE entrance flag!).
+// (while always allowing clean outward exits from a building's own SE entrance flag!).
 export function doesRoadEdgeCutBuilding(state, ax, ay, bx, by) {
   const pa = gridToXZLocal(ax, ay);
   const pb = gridToXZLocal(bx, by);
 
   for (const bld of state.buildings.values()) {
-    if (Math.abs(bld.x - ax) > 3 || Math.abs(bld.y - ay) > 3) continue;
+    if (Math.abs(bld.x - ax) > 4 || Math.abs(bld.y - ay) > 4) continue;
+    const { cx, cz, r } = getBuildingFootprintXZ(bld);
     const se = getSENeighbor(bld.x, bld.y);
     const touchesOwnFlag = (ax === se.x && ay === se.y) || (bx === se.x && by === se.y);
     if (touchesOwnFlag) {
       const ox = ax === se.x && ay === se.y ? bx : ax;
       const oy = ax === se.x && ay === se.y ? by : ay;
-      // Allow leaving the building's SE flag sideways or forward (never curving back behind/into the building!)
-      if (oy >= bld.y + 1 && !(ox === bld.x && oy === bld.y)) continue;
+      const seXZ = gridToXZLocal(se.x, se.y);
+      const oXZ = gridToXZLocal(ox, oy);
+      const fx = seXZ.x - cx, fz = seXZ.z - cz;
+      const ex = oXZ.x - seXZ.x, ez = oXZ.z - seXZ.z;
+      // Only allow edges leaving SE flag outward away from the building center (never cutting across HQ walls!)
+      if (ex * fx + ez * fz > -0.15 && !(ox === bld.x && oy === bld.y)) continue;
     }
 
-    const { cx, cz, r } = getBuildingFootprintXZ(bld);
     if (segToPointDistSq(pa.x, pa.z, pb.x, pb.z, cx, cz) < r * r) {
       return true;
     }

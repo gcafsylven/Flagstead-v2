@@ -1,6 +1,6 @@
 {
   "name": "flagstead-v2",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Flagstead 3D (v2) — Three.js medieval logistics, economy, and territory strategy game.",
   "type": "module",
   "scripts": {

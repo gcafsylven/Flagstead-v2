@@ -1,7 +1,7 @@
 // Single version & cache-bust source of truth for Flagstead 3D (v2).
 // Run `npm run bump` before deploying so browsers detect new builds and never stay stuck on cached files.
-export const APP_VERSION = '2.1.0';
-export const ASSET_VERSION = '17';
+export const APP_VERSION = '2.2.0';
+export const ASSET_VERSION = '18';
 export const ASSET_QUERY = `v=${ASSET_VERSION}`;
 
 const STORAGE_VERSION_KEY = 'flagstead_v2_version';

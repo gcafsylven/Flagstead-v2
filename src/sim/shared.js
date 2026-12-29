@@ -309,7 +309,8 @@ export function sendSettlerHome(state, s, originFlagId = null) {
     faction: s.faction,
   });
   if (path) {
-    setSettlerPath(s, path);
+    const wps = hqFlag ? [...path, { x: hq.x, y: hq.y }] : path;
+    setSettlerPath(s, wps);
     s.state = 'returning_home';
     s.homeBuildingId = hq.id;
   } else {

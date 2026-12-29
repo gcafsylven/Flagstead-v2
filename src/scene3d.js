@@ -13,8 +13,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
   const scene = new THREE.Scene();
   const { renderer, updateShadowFocus } = createRendererAndLighting(container, scene);
 
-  // Locked Settlers II orthographic isometric camera tilted ~9° forward for richer 3D diorama depth
-  const ISO_PITCH = 0.56; // ~32° elevation
+  // Dynamic orthographic camera: more top-down when zoomed out, more forward-facing 3D diorama tilt when zoomed in!
+  function getCameraPitch(zoom) {
+    const t = Math.max(0, Math.min(1, (zoom - 0.45) / (2.6 - 0.45)));
+    return 0.78 - Math.pow(t, 0.85) * 0.40;
+  }
   const ISO_DIST = 90;
   const BASE_HALF_H = 13.2;
   const initAspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
@@ -34,8 +37,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
   };
 
   function applyCamera() {
-    const horiz = Math.cos(ISO_PITCH) * ISO_DIST;
-    const vert = Math.sin(ISO_PITCH) * ISO_DIST;
+    const pitch = getCameraPitch(camState.zoom);
+    const horiz = Math.cos(pitch) * ISO_DIST;
+    const vert = Math.sin(pitch) * ISO_DIST;
     camera.position.set(
       camState.target.x,
       camState.target.y + vert,
@@ -68,6 +72,130 @@ export function createScene3D(container, initialState, callbacks = {}) {
   let lastRoadHash = -1;
   let lastBorderHash = -1;
   let lastNatureHash = -1;
+  let fishTiles = [];
+
+  // Chimney smoke puff pool for active operating buildings
+  const BUILDING_CHIMNEY_OFFSETS = {
+    headquarters:   { x: -0.25, y: 4.15, z: -0.55, dark: false },
+    bakery:         { x: 0.42,  y: 2.55, z: -0.28, dark: false },
+    smelter:        { x: 0.38,  y: 2.75, z: -0.22, dark: true },
+    armory:         { x: 0.44,  y: 2.65, z: -0.24, dark: true },
+    metalworks:     { x: 0.42,  y: 2.60, z: -0.20, dark: true },
+    mint:           { x: 0.36,  y: 2.75, z: -0.24, dark: true },
+    brewery:        { x: 0.38,  y: 2.60, z: -0.20, dark: false },
+    barbecue:       { x: 0.28,  y: 2.20, z: -0.10, dark: false },
+    house:          { x: 0.32,  y: 2.15, z: -0.20, dark: false },
+    school:         { x: 0.36,  y: 2.78, z: -0.22, dark: false },
+    slaughterhouse: { x: 0.35,  y: 2.48, z: -0.18, dark: false },
+    sawmill:        { x: 0.42,  y: 2.58, z: -0.24, dark: false },
+    fortress:       { x: 0.55,  y: 3.70, z: -0.40, dark: false },
+  };
+  const smokeGroup = new THREE.Group();
+  scene.add(smokeGroup);
+  const smokeGeo = new THREE.SphereGeometry(0.18, 7, 6);
+  const smokeLightMat = new THREE.MeshBasicMaterial({ color: '#ece7dd', transparent: true, opacity: 0.52, depthWrite: false });
+  const smokeDarkMat = new THREE.MeshBasicMaterial({ color: '#585652', transparent: true, opacity: 0.55, depthWrite: false });
+  const smokePool = [];
+  for (let i = 0; i < 84; i++) {
+    const m = new THREE.Mesh(smokeGeo, smokeLightMat.clone());
+    m.visible = false;
+    smokeGroup.add(m);
+    smokePool.push({ mesh: m, active: false, age: 0, life: 2.6, vx: 0, vy: 0, vz: 0, baseScale: 1, maxOpacity: 0.5 });
+  }
+  let smokeCursor = 0;
+  let smokeSpawnAccum = 0;
+
+  function spawnSmokePuff(x, y, z, dark = false) {
+    const p = smokePool[smokeCursor];
+    smokeCursor = (smokeCursor + 1) % smokePool.length;
+    p.active = true;
+    p.age = 0;
+    p.life = 2.2 + Math.random() * 1.1;
+    p.vx = 0.24 + Math.random() * 0.16;
+    p.vy = 0.62 + Math.random() * 0.24;
+    p.vz = -0.10 + (Math.random() - 0.5) * 0.14;
+    p.baseScale = dark ? 1.12 : 0.85;
+    p.maxOpacity = dark ? 0.52 : 0.44;
+    p.mesh.material.color.set(dark ? '#5a5652' : '#f0ece4');
+    p.mesh.material.opacity = p.maxOpacity;
+    p.mesh.position.set(x + (Math.random() - 0.5) * 0.08, y, z + (Math.random() - 0.5) * 0.08);
+    p.mesh.scale.setScalar(p.baseScale * 0.55);
+    p.mesh.visible = true;
+  }
+
+  // Jumping miniature fish & water splash ripple pool in fish-rich waters!
+  const fishFxGroup = new THREE.Group();
+  scene.add(fishFxGroup);
+  const jumpFishGeo = new THREE.SphereGeometry(0.11, 7, 5);
+  jumpFishGeo.scale(1.65, 0.58, 0.44);
+  const jumpFishMat = new THREE.MeshStandardMaterial({ color: '#90ccf0', emissive: '#1e4a6e', emissiveIntensity: 0.28, metalness: 0.48, roughness: 0.25 });
+  const rippleGeo = new THREE.RingGeometry(0.08, 0.13, 14);
+  rippleGeo.rotateX(-Math.PI / 2);
+  const jumpFishPool = [];
+  for (let i = 0; i < 16; i++) {
+    const fg = new THREE.Group();
+    const fBody = new THREE.Mesh(jumpFishGeo, jumpFishMat);
+    const fTail = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.12, 4), jumpFishMat);
+    fTail.rotation.z = -Math.PI / 2;
+    fTail.position.x = -0.19;
+    fg.add(fBody, fTail);
+    fg.visible = false;
+    const ripple = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: '#e8f7ff', transparent: true, opacity: 0.65, depthWrite: false }));
+    ripple.visible = false;
+    fishFxGroup.add(fg, ripple);
+    jumpFishPool.push({ mesh: fg, ripple, active: false, age: 0, dur: 0.85, x: 0, z: 0, dx: 0.4, dz: 0, h: 0.52 });
+  }
+  let fishSpawnAccum = 0;
+
+  // Floating construction badge sprite (mini plank & stone icons + delivered/needed numbers)
+  const badgeTexCache = new Map();
+  function createConstructionBadgeSprite(haveP, needP, haveS, needS) {
+    const key = `${haveP}/${needP}:${haveS}/${needS}`;
+    let mat = badgeTexCache.get(key);
+    if (!mat) {
+      const c = document.createElement('canvas');
+      c.width = 192; c.height = 56;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(28, 22, 16, 0.86)';
+      ctx.strokeStyle = '#c9a664';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(6, 6, 180, 44, 12);
+      ctx.fill(); ctx.stroke();
+
+      ctx.font = 'bold 21px system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      let cx = 24;
+      if (needP > 0) {
+        // Tiny plank icon
+        ctx.fillStyle = '#cf9654';
+        ctx.fillRect(cx, 19, 22, 7);
+        ctx.fillRect(cx + 2, 29, 22, 7);
+        ctx.strokeStyle = '#5c3c1c'; ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx, 19, 22, 7); ctx.strokeRect(cx + 2, 29, 22, 7);
+        ctx.fillStyle = haveP >= needP ? '#80f095' : '#fff0cf';
+        ctx.fillText(`${haveP}/${needP}`, cx + 30, 29);
+        cx += 84;
+      }
+      if (needS > 0) {
+        // Tiny stone block icon
+        ctx.fillStyle = '#9ca4ae';
+        ctx.beginPath(); ctx.roundRect(cx, 18, 22, 20, 4); ctx.fill();
+        ctx.strokeStyle = '#484e54'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = haveS >= needS ? '#80f095' : '#fff0cf';
+        ctx.fillText(`${haveS}/${needS}`, cx + 28, 29);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      badgeTexCache.set(key, mat);
+    }
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(1.75, 0.51, 1);
+    sp.position.set(0, 2.35, 0);
+    sp.renderOrder = 20;
+    return sp;
+  }
 
   // Hover vertex indicator ring
   const hoverRing = new THREE.Mesh(
@@ -159,6 +287,20 @@ export function createScene3D(container, initialState, callbacks = {}) {
     lastRoadHash = -1;
     lastBorderHash = -1;
     lastNatureHash = computeNatureHash();
+    fishTiles = [];
+    if (state.map.fishAmount) {
+      for (let y = 0; y < state.map.height; y++) {
+        for (let x = 0; x < state.map.width; x++) {
+          const i = state.map.idx(x, y);
+          if (state.map.fishAmount[i] > 0) {
+            const p = gridTo3D(state.map, x, y);
+            fishTiles.push({ x: p.x, z: p.z, amt: state.map.fishAmount[i] });
+          }
+        }
+      }
+    }
+    for (const p of smokePool) { p.active = false; p.mesh.visible = false; }
+    for (const f of jumpFishPool) { f.active = false; f.mesh.visible = false; f.ripple.visible = false; }
     syncEntities(0);
     focusOnHQ();
   }
@@ -320,12 +462,16 @@ export function createScene3D(container, initialState, callbacks = {}) {
         buildingMeshes.set(id, rec);
       }
       if (bld.state === 'constructing') {
+        const def = BUILDING_DEFS[bld.type];
         const pHave = bld.buildCostDelivered?.plank || 0;
         const sHave = bld.buildCostDelivered?.stone || 0;
-        const pileSig = `${pHave}:${sHave}:${Math.floor((bld.buildProgress || 0) * 5)}`;
+        const pNeed = def?.cost?.plank || 0;
+        const sNeed = def?.cost?.stone || 0;
+        const pileSig = `${pHave}/${pNeed}:${sHave}/${sNeed}:${Math.floor((bld.buildProgress || 0) * 5)}`;
         if (pileSig !== rec.pileSig) {
           if (rec.pileGroup) rec.group.remove(rec.pileGroup);
           rec.pileGroup = createConstructionPile3D(pHave, sHave, bld.buildProgress || 0);
+          rec.pileGroup.add(createConstructionBadgeSprite(pHave, pNeed, sHave, sNeed));
           rec.group.add(rec.pileGroup);
           rec.pileSig = pileSig;
         }
@@ -339,6 +485,110 @@ export function createScene3D(container, initialState, callbacks = {}) {
         const axis = rec.group.userData.sailsAxis || 'z';
         rec.group.userData.sails.rotation[axis] -= spinRate * dt;
       }
+      if (rec.group.userData.sawhorseLog) {
+        rec.group.userData.sawhorseLog.visible = bld.state === 'active' && !bld.paused && !!bld.isWorking;
+      }
+      if (rec.group.userData.mineFire) {
+        const lit = bld.state === 'active' && !bld.paused && !bld.depleted && !!bld.isWorking;
+        rec.group.userData.mineFire.visible = lit;
+        if (lit && rec.group.userData.mineFlames) {
+          const fl = rec.group.userData.mineFlames;
+          const flick = 0.86 + Math.sin(time * 18 + bld.id * 3.1) * 0.14 + Math.sin(time * 31 + bld.id) * 0.08;
+          fl.scale.set(0.92 + Math.sin(time * 14 + bld.id) * 0.08, flick, 0.92 + Math.cos(time * 16 + bld.id) * 0.08);
+        }
+      }
+      if (rec.group.userData.mineCart) {
+        const def = BUILDING_DEFS[bld.type];
+        const cyc = Math.max(1, def?.cycleTime || 8.0);
+        const prog = (bld.workTimer || 0) / cyc;
+        const cart = rec.group.userData.mineCart;
+        if (bld.state === 'active' && !bld.paused && !bld.depleted && bld.isWorking && prog > 0.68) {
+          cart.visible = true;
+          const u = (prog - 0.68) / 0.32;
+          const outT = u < 0.55 ? u / 0.55 : Math.max(0, 1 - (u - 0.55) / 0.45);
+          cart.position.z = 0.38 + outT * 1.38;
+          if (rec.group.userData.mineCartOre) {
+            rec.group.userData.mineCartOre.visible = u < 0.58;
+          }
+        } else {
+          cart.visible = false;
+        }
+      }
+    }
+
+    // Active building chimney smoke emitter & updater
+    smokeSpawnAccum += dt;
+    if (smokeSpawnAccum >= 0.24) {
+      smokeSpawnAccum = 0;
+      for (const bld of state.buildings.values()) {
+        if (bld.state !== 'active' || bld.paused || !bld.isWorking) continue;
+        const off = BUILDING_CHIMNEY_OFFSETS[bld.type];
+        if (!off) continue;
+        if (Math.random() > 0.38) continue;
+        const bp = gridTo3D(map, bld.x, bld.y);
+        if (Math.hypot(bp.x - camState.target.x, bp.z - camState.target.z) > 42) continue;
+        spawnSmokePuff(bp.x + off.x, bp.y + off.y, bp.z + off.z, off.dark);
+      }
+    }
+    for (const p of smokePool) {
+      if (!p.active) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.active = false;
+        p.mesh.visible = false;
+        continue;
+      }
+      const k = p.age / p.life;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.scale.setScalar(p.baseScale * (0.55 + k * 1.85));
+      p.mesh.material.opacity = p.maxOpacity * (1 - k * k);
+    }
+
+    // Jumping miniature fish & water ripples inside fish-rich water zones near camera!
+    fishSpawnAccum += dt;
+    if (fishSpawnAccum >= 0.34 && fishTiles.length > 0) {
+      fishSpawnAccum = 0;
+      const slot = jumpFishPool.find((f) => !f.active);
+      if (slot) {
+        for (let tries = 0; tries < 6; tries++) {
+          const ft = fishTiles[Math.floor(Math.random() * fishTiles.length)];
+          if (Math.hypot(ft.x - camState.target.x, ft.z - camState.target.z) < 34) {
+            const ang = Math.random() * Math.PI * 2;
+            slot.active = true;
+            slot.age = 0;
+            slot.dur = 0.72 + Math.random() * 0.25;
+            slot.x = ft.x + (Math.random() - 0.5) * 1.1;
+            slot.z = ft.z + (Math.random() - 0.5) * 1.1;
+            slot.dx = Math.cos(ang) * 0.58;
+            slot.dz = Math.sin(ang) * 0.58;
+            slot.h = 0.42 + Math.random() * 0.20;
+            slot.mesh.rotation.y = Math.atan2(slot.dx, slot.dz) - Math.PI * 0.5;
+            slot.mesh.visible = true;
+            slot.ripple.visible = true;
+            slot.ripple.position.set(slot.x, WATER_LEVEL + 0.03, slot.z);
+            break;
+          }
+        }
+      }
+    }
+    for (const f of jumpFishPool) {
+      if (!f.active) continue;
+      f.age += dt;
+      if (f.age >= f.dur) {
+        f.active = false;
+        f.mesh.visible = false;
+        f.ripple.visible = false;
+        continue;
+      }
+      const u = f.age / f.dur;
+      const arcY = Math.sin(u * Math.PI) * f.h;
+      f.mesh.position.set(f.x + (u - 0.5) * f.dx, WATER_LEVEL + arcY - 0.04, f.z + (u - 0.5) * f.dz);
+      f.mesh.rotation.z = (0.5 - u) * 1.5;
+      const ripScale = 0.65 + u * 2.25;
+      f.ripple.scale.setScalar(ripScale);
+      f.ripple.material.opacity = 0.62 * (1 - u);
     }
     for (const [id, rec] of buildingMeshes) {
       if (!state.buildings.has(id)) {
@@ -426,6 +676,21 @@ export function createScene3D(container, initialState, callbacks = {}) {
         }
       }
 
+      // Natural builder/carpenter facing inward toward construction site from any angle
+      if (s.state === 'building' && s.targetBuildingId) {
+        const tb = state.buildings.get(s.targetBuildingId);
+        if (tb) {
+          const bp = gridTo3D(map, tb.x, tb.y);
+          forcedYaw = Math.atan2(bp.x - wx, bp.z - wz);
+        }
+      } else if (s.workSub === 'saw' && s.state === 'outdoor_working' && s.homeBuildingId) {
+        const hb = state.buildings.get(s.homeBuildingId);
+        if (hb) {
+          const hp = gridTo3D(map, hb.x, hb.y);
+          forcedYaw = Math.atan2((hp.x + 1.12) - wx, (hp.z + 0.88) - wz);
+        }
+      }
+
       mesh.position.set(wx, wy, wz);
       const isMoving = s.waypoints && s.waypointIdx < s.waypoints.length && !(s.state === 'outdoor_going' && forcedYaw !== null);
 
@@ -476,6 +741,16 @@ export function createScene3D(container, initialState, callbacks = {}) {
         const carryRate = Math.max(0.80, Math.min(4.2, (mesh.userData.smoothSpeed || 3.0) / 1.00));
         const rate = animName === 'Work' ? 1.15 : animName === 'Carry' ? carryRate : animName === 'Walk' ? walkRate : 0.85;
         mesh.userData.setAnim(animName, rate);
+        if (mesh.userData.setToolVisible) {
+          mesh.userData.setToolVisible(!s.carrying);
+        }
+        if (mesh.userData.fishingLine) {
+          const fishingNow = s.workSub === 'fish' && s.state === 'outdoor_working';
+          mesh.userData.fishingLine.visible = fishingNow;
+          if (fishingNow) {
+            mesh.userData.fishingLine.position.y = 1.00 + Math.sin(time * 3.8 + id) * 0.04;
+          }
+        }
         if (mesh.userData.setCarriedGood) {
           mesh.userData.setCarriedGood(s.carrying ? s.carrying.type : null);
         }
@@ -766,8 +1041,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
   const panByPixels = (dx, dy) => {
     const rect = dom.getBoundingClientRect();
     const worldPerPx = (2 * BASE_HALF_H / camState.zoom) / Math.max(1, rect.height);
+    const pitch = getCameraPitch(camState.zoom);
     camState.target.x -= dx * worldPerPx;
-    camState.target.z -= (dy * worldPerPx) / Math.sin(ISO_PITCH);
+    camState.target.z -= (dy * worldPerPx) / Math.sin(pitch);
   };
 
   dom.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -922,6 +1198,8 @@ export function createScene3D(container, initialState, callbacks = {}) {
       fps: curFps,
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
+      cameraZoom: Number(camState.zoom.toFixed(3)),
+      cameraPitchDeg: Number((getCameraPitch(camState.zoom) * 180 / Math.PI).toFixed(2)),
       buildings: state.buildings.size,
       playerBuildings: [...state.buildings.values()].filter((b) => b.faction === FACTION.PLAYER).length,
       aiBuildings: [...state.buildings.values()].filter((b) => b.faction === FACTION.AI).length,
@@ -929,6 +1207,8 @@ export function createScene3D(container, initialState, callbacks = {}) {
       flags: state.flags.size,
       settlers: state.settlers.size,
       roads: state.roads.size,
+      fishTiles: fishTiles.length,
+      smokeActive: smokePool.filter((p) => p.active).length,
       wildlifeVisible: animalMeshes.size,
     };
   }

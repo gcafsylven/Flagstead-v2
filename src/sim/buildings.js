@@ -8,6 +8,24 @@ import { findHQ, sendSettlerHome, setSettlerPath, spawnSettler } from './shared.
 import { addEffect, allocId, emitSound, pushNotification } from './state.js';
 import { getUnlockedSet } from '../unlocks.js';
 
+const BUILD_PERIMETER_SPOTS = [
+  [-0.58, 0.42],
+  [0.58, 0.42],
+  [0.62, -0.22],
+  [-0.62, -0.22],
+  [0.05, 0.56],
+];
+
+export function getBuildingDoorPoint(state, bld) {
+  const flag = bld.flagId ? state.flags.get(bld.flagId) : null;
+  if (!flag) return { x: bld.x, y: bld.y };
+  const t = bld.type === 'headquarters' ? 0.16 : 0.24;
+  return {
+    x: bld.x + (flag.x - bld.x) * t,
+    y: bld.y + (flag.y - bld.y) * t,
+  };
+}
+
 export function updateBuildings(state, dt) {
   for (const b of state.buildings.values()) {
     const def = BUILDING_DEFS[b.type];
@@ -24,9 +42,9 @@ export function updateBuildings(state, dt) {
       const deliveredRatio = Math.min(1, (havePlank + haveStone) / totalNeed);
 
       const builder = b.builderId ? state.settlers.get(b.builderId) : null;
-      if (builder && builder.state === 'building') {
+      if (builder && (builder.state === 'building' || builder.state === 'building_reposition')) {
         const maxProgress = deliveredRatio;
-        const hammering = b.buildProgress < maxProgress;
+        const hammering = b.buildProgress < maxProgress && builder.state === 'building';
         builder.isHammering = hammering;
         if (hammering) {
           b.isWorking = true;
@@ -38,7 +56,18 @@ export function updateBuildings(state, dt) {
             emitSound(state, 'hammer', b.x, b.y, true);
           }
           builder.lastWorkFrame = curFrame;
-        } else {
+          // Walk around construction site to hammer from different angles!
+          builder.buildSpotTimer = (builder.buildSpotTimer ?? 2.4) - dt;
+          if (builder.buildSpotTimer <= 0) {
+            const nextIdx = ((builder.buildSpotIdx || 0) + 1) % BUILD_PERIMETER_SPOTS.length;
+            const [ox, oy] = BUILD_PERIMETER_SPOTS[nextIdx];
+            builder.buildSpotIdx = nextIdx;
+            builder.buildSpotTimer = 2.2 + Math.random() * 1.0;
+            builder.lastWorkFrame = -1;
+            setSettlerPath(builder, [{ x: b.x + ox, y: b.y + oy }]);
+            builder.state = 'building_reposition';
+          }
+        } else if (builder.state === 'building') {
           builder.lastWorkFrame = -1;
         }
         if (b.buildProgress >= 0.999 && havePlank >= needPlank && haveStone >= needStone) {
@@ -194,6 +223,27 @@ export function updateBuildings(state, dt) {
           }
         }
       } else if (def.action === 'produce') {
+        // Sawmill worker physically steps outside to the sawhorse & saws lumber with a handsaw!
+        if (b.type === 'sawmill' && b.workerId && state.settlers.has(b.workerId)) {
+          const carp = state.settlers.get(b.workerId);
+          if (carp.state !== 'inside_building') {
+            b.isWorking = true;
+            continue;
+          }
+          if ((b.inputStock[GOODS.WOOD] || 0) >= 1 && flag.goods.length < 8) {
+            b.inputStock[GOODS.WOOD]--;
+            const door = getBuildingDoorPoint(state, b);
+            carp.x = door.x;
+            carp.y = door.y;
+            carp.targetX = b.x + 0.56;
+            carp.targetY = b.y + 0.44;
+            carp.workSub = 'saw';
+            setSettlerPath(carp, [{ x: carp.targetX, y: carp.targetY }]);
+            carp.state = 'outdoor_going';
+            b.isWorking = true;
+          }
+          continue;
+        }
         // Check required inputs
         if (def.inputs) {
           let ready = true;
@@ -489,11 +539,11 @@ export function dispatchOutdoorWorker(state, bld, worker, def) {
           (map.objectType[i] === OBJECT_TYPE.NONE || isScenicDecor(map.objectType[i])) &&
           (state.roadVertexCount.get(i) || 0) === 0
         ) {
-          // Don't plant right next to a building or mountain mine rim
+          // Don't plant right next to a building, mountain mine rim, or water shoreline
           const nbs = getNeighbors(x, y, map.width, map.height);
           const nearBlocked = nbs.some((nb) => {
             const ni = map.idx(nb.x, nb.y);
-            return state.buildingAt.has(ni) || map.terrain[ni] === TERRAIN.MOUNTAIN || map.objectType[ni] === OBJECT_TYPE.GRANITE;
+            return state.buildingAt.has(ni) || map.terrain[ni] === TERRAIN.MOUNTAIN || map.objectType[ni] === OBJECT_TYPE.GRANITE || isWaterTerrain(map.terrain[ni]);
           });
           if (!nearBlocked) {
             const score = d + Math.random() * 2.5;
@@ -592,12 +642,14 @@ export function dispatchOutdoorWorker(state, bld, worker, def) {
     bld.inputStock[GOODS.WATER]--;
   }
 
-  worker.x = startX;
-  worker.y = startY;
+  const door = getBuildingDoorPoint(state, bld);
+  const fullPath = [{ x: startX, y: startY }, ...path];
+  worker.x = door.x;
+  worker.y = door.y;
   worker.targetX = target.x;
   worker.targetY = target.y;
   worker.workSub = target.sub;
   worker.fishWaterIdx = target.fishWaterIdx ?? -1;
-  setSettlerPath(worker, path);
+  setSettlerPath(worker, fullPath);
   worker.state = 'outdoor_going';
 }

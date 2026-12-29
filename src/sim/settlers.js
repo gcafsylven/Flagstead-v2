@@ -3,7 +3,7 @@
 import { BUILDING_DEFS, FACTION, GOODS, ROLE_TOOL_MAP, getNeighbors, getWorkFrameIdx, gridDist } from '../constants.js';
 import { isWaterTerrain } from '../mapGen.js';
 import { expandFlagPathToWaypoints, findFlagPath, findGridPath } from '../pathfinding.js';
-import { findWildlifeById, produceOutputOnFlag, sendHunterBackToHut } from './buildings.js';
+import { findWildlifeById, getBuildingDoorPoint, produceOutputOnFlag, sendHunterBackToHut } from './buildings.js';
 import { checkStartDuel, updateCombatDuel } from './combat.js';
 import { deliverGoodToBuilding, routeGoodFromFlag } from './logistics.js';
 import { continueScouting, finishOutdoorWork, finishProspectStep, moveGeologistToNextSpot } from './outdoorWork.js';
@@ -223,12 +223,15 @@ export function updateSettlers(state, dt) {
         s.lastWorkFrame = -1;
         s.foleyTick = (s.foleyTick || 0) - dt;
         if (s.foleyTick <= 0) {
-          s.foleyTick = 0.75;
+          s.foleyTick = s.workSub === 'saw' ? 0.62 : 0.75;
           if (s.workSub === 'water_sow') {
             emitSound(state, 'water_pour', s.x, s.y, true);
             addEffect(state, 'spark', s.x, s.y, { color: '#6ec8ff', duration: 0.42 });
           } else if (s.workSub === 'fish') {
             emitSound(state, 'splash', s.x, s.y, true);
+          } else if (s.workSub === 'saw') {
+            emitSound(state, 'saw', s.x, s.y, true);
+            addEffect(state, 'spark', s.x, s.y, { color: '#d6a96a', duration: 0.34 });
           }
         }
       }
@@ -452,46 +455,49 @@ export function onSettlerArrived(state, s) {
       if (dstFlag.id === good.destFlagId && good.destBuildingId) {
         const targetBld = state.buildings.get(good.destBuildingId);
         if (targetBld) {
-          deliverGoodToBuilding(state, good, targetBld);
-        } else {
-          dstFlag.goods.push(good);
-          routeGoodFromFlag(state, good, dstFlag);
+          // Walk all the way from the flag to the building's front door before handing over the good!
+          s.carrying = good;
+          s.deliverBuildingId = targetBld.id;
+          s.state = 'carrier_entering_building';
+          setSettlerPath(s, [getBuildingDoorPoint(state, targetBld)]);
+          return;
         }
+        dstFlag.goods.push(good);
+        routeGoodFromFlag(state, good, dstFlag);
       } else {
         // Put on relay flag for the next carrier
         dstFlag.goods.push(good);
       }
     }
 
-    // Walk back toward exact center of road if idle
-    if (road) {
-      s.state = 'carrier_idle';
-      if (!updateIdleCarrier(state, s)) {
-        const oriented = road.flagA === s.dropoffFlagId ? road.path : [...road.path].reverse();
-        const len = oriented.length;
-        const pts = [];
-        if (len === 2) {
-          pts.push(
-            { x: oriented[0].x, y: oriented[0].y },
-            { x: (oriented[0].x + oriented[1].x) * 0.5, y: (oriented[0].y + oriented[1].y) * 0.5 }
-          );
-        } else {
-          const midIdx = Math.floor((len - 1) / 2);
-          for (let k = 0; k <= midIdx; k++) pts.push({ x: oriented[k].x, y: oriented[k].y });
-          if ((len - 1) % 2 === 1 && midIdx + 1 < len) {
-            pts.push({
-              x: (oriented[midIdx].x + oriented[midIdx + 1].x) * 0.5,
-              y: (oriented[midIdx].y + oriented[midIdx + 1].y) * 0.5,
-            });
-          }
-        }
-        setSettlerPath(s, pts);
-        s.returningToMid = true;
-        s.state = 'walking_to_road';
-      }
-    } else {
-      sendSettlerHome(state, s);
+    resumeCarrierAfterDelivery(state, s, road, dstFlag);
+    return;
+  }
+
+  // Carrier reaches building door -> deliver good & walk back out to the flag
+  if (s.state === 'carrier_entering_building') {
+    const targetBld = state.buildings.get(s.deliverBuildingId);
+    const dstFlag = state.flags.get(s.dropoffFlagId);
+    const good = s.carrying;
+    s.carrying = null;
+    s.deliverBuildingId = null;
+    if (good && targetBld) {
+      deliverGoodToBuilding(state, good, targetBld);
+    } else if (good && dstFlag) {
+      dstFlag.goods.push(good);
+      routeGoodFromFlag(state, good, dstFlag);
     }
+    if (dstFlag) {
+      s.state = 'carrier_exiting_building';
+      setSettlerPath(s, [{ x: dstFlag.x, y: dstFlag.y }]);
+    } else {
+      resumeCarrierAfterDelivery(state, s, state.roads.get(s.roadId), null);
+    }
+    return;
+  }
+
+  if (s.state === 'carrier_exiting_building') {
+    resumeCarrierAfterDelivery(state, s, state.roads.get(s.roadId), state.flags.get(s.dropoffFlagId));
     return;
   }
 
@@ -502,8 +508,21 @@ export function onSettlerArrived(state, s) {
       sendSettlerHome(state, s);
       return;
     }
-    s.moveAngle = -0.35; // Face cleanly into front scaffolding
+    s.buildSpotIdx = 0;
+    s.buildSpotTimer = 2.4;
     s.state = 'building';
+    updateSettlerHeading(s, bld.x - s.x, bld.y - s.y);
+    return;
+  }
+
+  if (s.state === 'building_reposition') {
+    const bld = state.buildings.get(s.targetBuildingId);
+    if (!bld || bld.state !== 'constructing') {
+      sendSettlerHome(state, s);
+      return;
+    }
+    s.state = 'building';
+    updateSettlerHeading(s, bld.x - s.x, bld.y - s.y);
     return;
   }
 
@@ -618,13 +637,19 @@ export function onSettlerArrived(state, s) {
     } else if (s.workSub === 'chop' || s.workSub === 'quarry') {
       // Consistent 3/4 right-facing stance into the tree trunk or granite boulder!
       s.moveAngle = 0;
+    } else if (s.workSub === 'saw') {
+      const bld = state.buildings.get(s.homeBuildingId);
+      if (bld) updateSettlerHeading(s, (bld.x + 0.35) - s.x, (bld.y + 0.38) - s.y);
+      s.state = 'outdoor_working';
+      s.actionTimer = 3.8;
+      return;
     }
     s.state = 'outdoor_working';
     s.actionTimer = 2.6;
     return;
   }
 
-  // Outdoor worker returning to building with gathered good
+  // Outdoor worker returning to building with gathered good -> drop at flag, then walk all the way to the door!
   if (s.state === 'outdoor_returning') {
     const bld = state.buildings.get(s.homeBuildingId);
     if (!bld) {
@@ -634,6 +659,18 @@ export function onSettlerArrived(state, s) {
     if (s.carrying) {
       produceOutputOnFlag(state, bld, s.carrying.type);
       s.carrying = null;
+    }
+    s.state = 'entering_building';
+    setSettlerPath(s, [getBuildingDoorPoint(state, bld)]);
+    return;
+  }
+
+  // Worker has walked all the way inside the front door
+  if (s.state === 'entering_building') {
+    const bld = state.buildings.get(s.homeBuildingId);
+    if (!bld) {
+      sendSettlerHome(state, s);
+      return;
     }
     bld.workTimer = 0; // Rest inside for the full dutyCooldown before stepping out again!
     s.x = bld.x;
@@ -676,6 +713,38 @@ export function onSettlerArrived(state, s) {
       bld.soldiers.push({ rank: s.rank, hp: Math.min(s.maxHp, s.hp + 2), maxHp: s.maxHp });
     }
     state.settlers.delete(s.id);
+  }
+}
+
+export function resumeCarrierAfterDelivery(state, s, road, dstFlag) {
+  if (road) {
+    s.state = 'carrier_idle';
+    if (!updateIdleCarrier(state, s)) {
+      const flagId = dstFlag ? dstFlag.id : s.dropoffFlagId;
+      const oriented = road.flagA === flagId ? road.path : [...road.path].reverse();
+      const len = oriented.length;
+      const pts = [];
+      if (len === 2) {
+        pts.push(
+          { x: oriented[0].x, y: oriented[0].y },
+          { x: (oriented[0].x + oriented[1].x) * 0.5, y: (oriented[0].y + oriented[1].y) * 0.5 }
+        );
+      } else {
+        const midIdx = Math.floor((len - 1) / 2);
+        for (let k = 0; k <= midIdx; k++) pts.push({ x: oriented[k].x, y: oriented[k].y });
+        if ((len - 1) % 2 === 1 && midIdx + 1 < len) {
+          pts.push({
+            x: (oriented[midIdx].x + oriented[midIdx + 1].x) * 0.5,
+            y: (oriented[midIdx].y + oriented[midIdx + 1].y) * 0.5,
+          });
+        }
+      }
+      setSettlerPath(s, pts);
+      s.returningToMid = true;
+      s.state = 'walking_to_road';
+    }
+  } else {
+    sendSettlerHome(state, s);
   }
 }
 

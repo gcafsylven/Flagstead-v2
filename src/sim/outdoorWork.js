@@ -104,16 +104,20 @@ export function finishOutdoorWork(state, worker) {
     }
   } else if (worker.workSub === 'hunt') {
     worker.carrying = { type: GOODS.MEAT };
+  } else if (worker.workSub === 'saw') {
+    worker.carrying = { type: GOODS.PLANK };
   }
 
   const flag = state.flags.get(bld.flagId);
   const rx = flag ? flag.x : bld.x;
   const ry = flag ? flag.y : bld.y;
-  const backPath = findGridPath(state, worker.targetX, worker.targetY, rx, ry, {
-    maxNodes: worker.workSub === 'fish' ? 1100 : 250,
-    allowEnemy: false,
-    faction: bld.faction,
-  });
+  const backPath = worker.workSub === 'saw'
+    ? [{ x: rx, y: ry }]
+    : findGridPath(state, worker.targetX, worker.targetY, rx, ry, {
+      maxNodes: worker.workSub === 'fish' ? 1100 : 250,
+      allowEnemy: false,
+      faction: bld.faction,
+    });
   setSettlerPath(worker, backPath || [{ x: rx, y: ry }]);
   worker.state = 'outdoor_returning';
 }

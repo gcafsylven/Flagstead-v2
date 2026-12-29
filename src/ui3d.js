@@ -28,6 +28,7 @@ import {
 import { ASSET_QUERY } from './version.js';
 
 const ICON_BASE = new URL('../assets/icons/buildings/', import.meta.url).href;
+const RES_ICON_BASE = new URL('../assets/resources/', import.meta.url).href;
 const SIZE_LABELS = {
   [SITE_TYPE.SMALL]: 'Small',
   [SITE_TYPE.MEDIUM]: 'Medium',
@@ -35,11 +36,10 @@ const SIZE_LABELS = {
   [SITE_TYPE.MINE]: 'Mines',
 };
 
-const COST_ICONS = {
-  [GOODS.PLANK]: '📐',
-  [GOODS.STONE]: '🪨',
-  [GOODS.WOOD]: '🪵',
-};
+function resIconHtml(goodType, size = 15) {
+  const lbl = GOOD_INFO[goodType]?.name || goodType;
+  return `<img class="res-ico" src="${RES_ICON_BASE}${goodType}.png?${ASSET_QUERY}" alt="${lbl}" width="${size}" height="${size}" />`;
+}
 
 function goodLabel(g) {
   return GOOD_INFO[g]?.name || g;
@@ -93,7 +93,7 @@ export function createUI3D(stateGetter, sceneApi, actions) {
     const ul = getBuildingUnlockStatus(state, typeId, FACTION.PLAYER);
     const costParts = Object.entries(def.cost || {})
       .filter(([, n]) => n > 0)
-      .map(([g, n]) => `${COST_ICONS[g] || g} ${n}`);
+      .map(([g, n]) => `<span class="cost-chip">${resIconHtml(g, 14)}${n}</span>`);
     const reqHtml = !ul.unlocked
       ? `<div class="tt-req-box"><div class="tt-req-hd">🔒 Requires:</div>${(ul.items || []).map((it) => `<div class="tt-req-item ${it.met ? 'met' : 'miss'}">${it.met ? '✓' : '✗'} ${it.label}</div>`).join('')}</div>`
       : '';
@@ -133,7 +133,7 @@ export function createUI3D(stateGetter, sceneApi, actions) {
       const ul = statuses.get(type);
       const cost = Object.entries(def.cost || {})
         .filter(([, n]) => n > 0)
-        .map(([g, n]) => `<span>${COST_ICONS[g] || g}${n}</span>`)
+        .map(([g, n]) => `<span class="cost-chip">${resIconHtml(g, 13)}${n}</span>`)
         .join(' ');
       return `
         <button class="v2-bld-tile ${ul.unlocked ? '' : 'locked'}" data-type="${type}">
@@ -264,8 +264,8 @@ export function createUI3D(stateGetter, sceneApi, actions) {
       statusHtml = `<span class="pop-pill warn">🔨 Under Construction (${pct}%)</span>`;
       body += `<div class="pop-box">
         <div class="pop-bar"><div class="pop-bar-fill" style="width:${pct}%"></div></div>
-        ${needP ? `<div class="pop-row"><span>📐 Planks delivered</span><strong>${haveP} / ${needP}</strong></div>` : ''}
-        ${needS ? `<div class="pop-row"><span>🪨 Stone delivered</span><strong>${haveS} / ${needS}</strong></div>` : ''}
+        ${needP ? `<div class="pop-row"><span>${resIconHtml(GOODS.PLANK, 15)} Planks delivered</span><strong>${haveP} / ${needP}</strong></div>` : ''}
+        ${needS ? `<div class="pop-row"><span>${resIconHtml(GOODS.STONE, 15)} Stone delivered</span><strong>${haveS} / ${needS}</strong></div>` : ''}
         <div class="v2-pop-sub">${bld.builderId ? 'Carpenter assigned & building.' : 'Connect flag to HQ road network!'}</div>
       </div>`;
     } else {
@@ -286,14 +286,14 @@ export function createUI3D(stateGetter, sceneApi, actions) {
         }
         const inv = GOOD_LIST.map((g) => {
           const cnt = bld.storeStock[g] || 0;
-          return `<div class="pop-inv-cell ${cnt === 0 ? 'empty' : ''}"><span>${goodLabel(g)}</span><strong>${cnt}</strong></div>`;
+          return `<div class="pop-inv-cell ${cnt === 0 ? 'empty' : ''}"><span>${resIconHtml(g, 13)} ${goodLabel(g)}</span><strong>${cnt}</strong></div>`;
         }).join('');
         body += `<div class="pop-box"><div class="pop-sec-hd">📦 Stored Inventory</div><div class="pop-inv-grid">${inv}</div></div>`;
       }
 
       if (def.inputs) {
         const rows = Object.keys(def.inputs).map((g) =>
-          `<div class="pop-row"><span>${goodLabel(g)}</span><strong>${bld.inputStock?.[g] || 0} / 4</strong></div>`
+          `<div class="pop-row"><span>${resIconHtml(g, 15)} ${goodLabel(g)}</span><strong>${bld.inputStock?.[g] || 0} / 4</strong></div>`
         ).join('');
         body += `<div class="pop-box"><div class="pop-sec-hd">Input Stock</div>${rows}</div>`;
       }
@@ -335,13 +335,13 @@ export function createUI3D(stateGetter, sceneApi, actions) {
       }
 
       if (def.needsFood) {
-        const rows = FOOD_GOODS.map((fg) => `<div class="pop-row"><span>${goodLabel(fg)}</span><strong>${bld.inputStock?.[fg] || 0}</strong></div>`).join('');
-        body += `<div class="pop-box"><div class="pop-sec-hd">🍞 Food Supply</div>${rows}</div>`;
+        const rows = FOOD_GOODS.map((fg) => `<div class="pop-row"><span>${resIconHtml(fg, 15)} ${goodLabel(fg)}</span><strong>${bld.inputStock?.[fg] || 0}</strong></div>`).join('');
+        body += `<div class="pop-box"><div class="pop-sec-hd">Food Supply</div>${rows}</div>`;
       }
 
       if (def.needsRawProtein) {
-        const rows = RAW_PROTEIN_GOODS.map((rg) => `<div class="pop-row"><span>${goodLabel(rg)}</span><strong>${bld.inputStock?.[rg] || 0}</strong></div>`).join('');
-        body += `<div class="pop-box"><div class="pop-sec-hd">🔥 Raw Meat / Fish</div>${rows}</div>`;
+        const rows = RAW_PROTEIN_GOODS.map((rg) => `<div class="pop-row"><span>${resIconHtml(rg, 15)} ${goodLabel(rg)}</span><strong>${bld.inputStock?.[rg] || 0}</strong></div>`).join('');
+        body += `<div class="pop-box"><div class="pop-sec-hd">Raw Meat / Fish</div>${rows}</div>`;
       }
 
       if (def.isMilitary) {
@@ -382,7 +382,7 @@ export function createUI3D(stateGetter, sceneApi, actions) {
     for (const g of flag.goods || []) summary[g.type] = (summary[g.type] || 0) + 1;
     const goodsHtml = !flag.goods?.length
       ? '<div class="v2-pop-sub">No goods waiting.</div>'
-      : Object.entries(summary).map(([gt, cnt]) => `<div class="pop-row"><span>${goodLabel(gt)}</span><strong>${cnt}</strong></div>`).join('');
+      : Object.entries(summary).map(([gt, cnt]) => `<div class="pop-row"><span>${resIconHtml(gt, 15)} ${goodLabel(gt)}</span><strong>${cnt}</strong></div>`).join('');
 
     let roadsHtml = '';
     if (isOwn && flag.roads.size > 0) {
@@ -564,12 +564,16 @@ export function createUI3D(stateGetter, sceneApi, actions) {
     const totals = getFactionTotalGoods(state, FACTION.PLAYER);
     const mil = getFactionMilitarySummary(state, FACTION.PLAYER);
     resStrip.innerHTML = `
-      <span>🪵${totals[GOODS.WOOD] || 0}</span>
-      <span>📐${totals[GOODS.PLANK] || 0}</span>
-      <span>🪨${totals[GOODS.STONE] || 0}</span>
-      <span>🌾${totals[GOODS.GRAIN] || 0}</span>
-      <span>🐟${totals[GOODS.FISH] || 0}</span>
-      <span>⚔️${mil.totalSoldiers || 0}</span>
+      <span class="res-pair">${resIconHtml(GOODS.WOOD, 15)}${totals[GOODS.WOOD] || 0}</span>
+      <span class="res-pair">${resIconHtml(GOODS.PLANK, 15)}${totals[GOODS.PLANK] || 0}</span>
+      <span class="res-pair">${resIconHtml(GOODS.STONE, 15)}${totals[GOODS.STONE] || 0}</span>
+      <span class="res-pair">${resIconHtml(GOODS.GRAIN, 15)}${totals[GOODS.GRAIN] || 0}</span>
+      <span class="res-pair">${resIconHtml(GOODS.BREAD, 15)}${totals[GOODS.BREAD] || 0}</span>
+      <span class="res-pair">${resIconHtml(GOODS.MEAL, 15)}${totals[GOODS.MEAL] || 0}</span>
+      <span class="res-pair">${resIconHtml(GOODS.COAL, 15)}${totals[GOODS.COAL] || 0}</span>
+      <span class="res-pair">${resIconHtml(GOODS.IRON, 15)}${totals[GOODS.IRON] || 0}</span>
+      <span class="res-pair">${resIconHtml(GOODS.GOLD, 15)}${totals[GOODS.GOLD] || 0}</span>
+      <span class="res-pair">⚔️${mil.totalSoldiers || 0}</span>
     `;
     syncCategoryLocks();
   }

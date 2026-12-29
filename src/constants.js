@@ -386,7 +386,7 @@ export const BUILDING_DEFS = {
   barbecue: {
     id: 'barbecue',
     name: 'Barbecue',
-    size: SITE_TYPE.SMALL,
+    size: SITE_TYPE.MEDIUM,
     category: 'food',
     cost: { plank: 2, stone: 1 },
     buildTime: 10,
@@ -737,10 +737,10 @@ export const BUILDING_DEFS = {
 
 export const BUILDABLE_BY_SITE = {
   [SITE_TYPE.SMALL]: [
-    'woodcutter', 'forester', 'quarry', 'well', 'fishery', 'hunter', 'barbecue', 'house', 'barracks',
+    'woodcutter', 'forester', 'quarry', 'well', 'fishery', 'hunter', 'house', 'barracks',
   ],
   [SITE_TYPE.MEDIUM]: [
-    'sawmill', 'mill', 'bakery', 'brewery', 'slaughterhouse',
+    'sawmill', 'mill', 'bakery', 'brewery', 'barbecue', 'slaughterhouse',
     'smelter', 'armory', 'metalworks', 'mint', 'school', 'guardhouse', 'watchtower', 'storehouse',
   ],
   [SITE_TYPE.LARGE]: [

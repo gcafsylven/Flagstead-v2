@@ -81,7 +81,7 @@ html, body {
 .v2-drawer-head { font-size: 13px; font-weight: 800; color: #ffe8b8; }
 .v2-drawer-head span { font-size: 11px; font-weight: 600; color: #dcc69b; }
 .v2-drawer-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px;
 }
 .v2-bld-tile {
   position: relative;
@@ -95,8 +95,8 @@ html, body {
 .v2-bld-tile.locked { opacity: 0.58; cursor: not-allowed; }
 .v2-bld-tile.locked img { filter: grayscale(0.82) brightness(0.75); }
 .tile-lock { position: absolute; top: 2px; right: 2px; font-size: 9px; line-height: 1; }
-.tile-name { font-size: 11px; font-weight: 700; line-height: 1.15; word-break: break-word; padding: 0 2px; }
-.v2-bld-tile.locked .tile-name { padding: 0 11px; }
+.tile-name { font-size: 10.5px; font-weight: 700; line-height: 1.15; word-break: normal; overflow-wrap: break-word; padding: 0 2px; }
+.v2-bld-tile.locked .tile-name { padding: 0 8px; }
 .tile-img-wrap { height: 54px; width: 100%; display: flex; align-items: center; justify-content: center; }
 .tile-img-wrap img { max-height: 52px; max-width: 72px; width: auto; height: auto; object-fit: contain; pointer-events: none; }
 .tile-cost { font-size: 10px; font-weight: 700; color: #ffe6b2; display: flex; gap: 5px; justify-content: center; }
@@ -252,4 +252,19 @@ html, body {
   text-align: center;
   padding: 2px 4px;
   opacity: 0.85;
+}
+
+.res-ico {
+  vertical-align: -2px;
+  object-fit: contain;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.cost-chip, .res-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+#v2-resources {
+  flex-wrap: wrap;
 }
