@@ -7,7 +7,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS } from './constants.js';
 import { hashInt } from './worldMath.js';
 
-const MODEL_VERSION = '5';
+const MODEL_VERSION = '6';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const tunicMatCache = new Map(); // hex -> cloned MAT_Tunic THREE.Material
