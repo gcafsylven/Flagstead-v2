@@ -7,9 +7,10 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS, MINERAL } from './constants.js';
 import { hashInt } from './worldMath.js';
 
-const MODEL_VERSION = '12';
+const MODEL_VERSION = '13';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
+const animalGlbCache = new Map(); // kind -> { root, clips, scale, yOff } | null
 const tunicMatCache = new Map(); // hex -> cloned MAT_Tunic THREE.Material
 const gltfLoader = new GLTFLoader();
 gltfLoader.setMeshoptDecoder(MeshoptDecoder);
@@ -235,6 +236,145 @@ export async function tryLoadSkinnedGlb(key, targetHeight = 0.98) {
 
 export function hasLoadedSkinnedGlb(key) {
   return !!skinnedGlbCache.get(key);
+}
+
+// All 14 Blender-authored rigged & animated animals!
+export const ANIMAL_MODEL_SPECS = {
+  deer:      { height: 1.18, stride: 1.05 },
+  donkey:    { height: 1.04, stride: 1.00 },
+  boar:      { height: 0.62, stride: 0.72 },
+  sheep:     { height: 0.72, stride: 0.68 },
+  fox:       { height: 0.52, stride: 0.72 },
+  pig:       { height: 0.56, stride: 0.65 },
+  swan:      { height: 0.68, stride: 0.80 },
+  duck:      { height: 0.42, stride: 0.60 },
+  rabbit:    { height: 0.38, stride: 0.65 },
+  frog:      { height: 0.28, stride: 0.55 },
+  eagle:     { height: 0.55, stride: 1.00 },
+  seagull:   { height: 0.36, stride: 1.00 },
+  bird:      { height: 0.26, stride: 1.00 },
+  butterfly: { height: 0.22, stride: 1.00 },
+};
+
+export async function preloadAnimalGlbs() {
+  const entries = Object.entries(ANIMAL_MODEL_SPECS);
+  const chunkSize = 5;
+  for (let i = 0; i < entries.length; i += chunkSize) {
+    const chunk = entries.slice(i, i + chunkSize);
+    await Promise.allSettled(chunk.map(async ([kind, spec]) => {
+      if (animalGlbCache.has(kind)) return animalGlbCache.get(kind);
+      const url = `${MODELS_BASE_URL}animals/${kind}.glb?v=${MODEL_VERSION}`;
+      try {
+        const res = await fetch(url, { method: 'HEAD' });
+        if (!res.ok) {
+          animalGlbCache.set(kind, null);
+          return null;
+        }
+        const gltf = await gltfLoader.loadAsync(url);
+        const root = gltf.scene;
+        const box = new THREE.Box3().setFromObject(root);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const scale = size.y > 0.001 ? spec.height / size.y : 1;
+        const yOff = -box.min.y * scale;
+        const rec = { root, clips: gltf.animations || [], scale, yOff, stride: spec.stride };
+        animalGlbCache.set(kind, rec);
+        return rec;
+      } catch {
+        animalGlbCache.set(kind, null);
+        return null;
+      }
+    }));
+  }
+}
+
+export function hasLoadedAnimalGlb(kind) {
+  return !!animalGlbCache.get(kind);
+}
+
+const BUTTERFLY_PALETTES = ['#f7ad28', '#52b8f5', '#f26a7a'];
+
+export function createAnimalMesh3D(animal) {
+  const rec = animalGlbCache.get(animal.kind);
+  if (!rec) return null;
+  const wrap = new THREE.Group();
+  const cloned = SkeletonUtils.clone(rec.root);
+  cloned.scale.setScalar(rec.scale);
+  cloned.position.y = rec.yOff;
+  wrap.add(cloned);
+
+  cloned.traverse((obj) => {
+    if (obj.name === 'Acc_Antlers') {
+      obj.visible = !!animal.isStag;
+    }
+    if (obj.isMesh) {
+      obj.castShadow = animal.kind !== 'butterfly';
+      obj.receiveShadow = true;
+      obj.frustumCulled = false;
+      if (animal.kind === 'butterfly') {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        let changed = false;
+        const col = BUTTERFLY_PALETTES[(animal.colorVariant || 0) % BUTTERFLY_PALETTES.length];
+        const next = mats.map((m) => {
+          if (m && m.name === 'MAT_Wing') {
+            changed = true;
+            return getTintedTunicMaterial(m, col);
+          }
+          return m;
+        });
+        if (changed) obj.material = Array.isArray(obj.material) ? next : next[0];
+      }
+    }
+  });
+
+  const mixer = new THREE.AnimationMixer(cloned);
+  const actions = {};
+  for (const clip of rec.clips) actions[clip.name] = mixer.clipAction(clip);
+
+  let currentAnim = null;
+  function setAnim(name, timeScale = 1.0) {
+    const next = actions[name] || actions.Idle || actions.Walk || actions.Swim || actions.Fly || actions.Hop;
+    if (!next) return;
+    next.paused = false;
+    next.timeScale = timeScale;
+    if (currentAnim === next) return;
+    if (currentAnim) currentAnim.fadeOut(0.18);
+    next.reset().fadeIn(0.18).play();
+    currentAnim = next;
+  }
+  function setClipPhase(name, phase01) {
+    const act = actions[name];
+    if (!act) return;
+    if (currentAnim !== act) {
+      if (currentAnim) currentAnim.fadeOut(0.08);
+      act.reset().play();
+      currentAnim = act;
+    }
+    act.paused = true;
+    const dur = act.getClip().duration || 1.0;
+    act.time = ((phase01 % 1) + 1) % 1 * dur;
+  }
+
+  const defClip = (animal.kind === 'bird' || animal.kind === 'seagull' || animal.kind === 'eagle' || animal.kind === 'butterfly')
+    ? 'Fly'
+    : (animal.kind === 'duck' || animal.kind === 'swan') ? 'Swim' : 'Idle';
+  setAnim(defClip, 1.0);
+  if (currentAnim) currentAnim.time = ((animal.id || 1) * 0.37) % Math.max(0.2, currentAnim.getClip().duration);
+  mixer.update(0.016);
+
+  wrap.userData = {
+    kind: animal.kind,
+    mixer,
+    actions,
+    setAnim,
+    setClipPhase,
+    stride: rec.stride,
+    prevX: null,
+    prevZ: null,
+    smoothYaw: null,
+    smoothSpeed: 0,
+  };
+  return wrap;
 }
 
 function getTintedTunicMaterial(baseMat, hexColor) {
@@ -1023,7 +1163,7 @@ export function createFlagMesh3D(faction) {
   return g;
 }
 
-// Lightweight miniature 3D goods meshes shown waiting on flags!
+// Lightweight miniature 3D goods meshes shown waiting on flags AND held snugly between villager hands!
 const goodGeoCache = {
   log: new THREE.CylinderGeometry(0.065, 0.065, 0.34, 6),
   plank: new THREE.BoxGeometry(0.32, 0.055, 0.14),
@@ -1031,13 +1171,19 @@ const goodGeoCache = {
   crate: new THREE.BoxGeometry(0.20, 0.16, 0.20),
   sack: new THREE.SphereGeometry(0.11, 7, 6),
   barrel: new THREE.CylinderGeometry(0.085, 0.08, 0.22, 8),
+  bucket: new THREE.CylinderGeometry(0.095, 0.075, 0.18, 8),
   ingot: new THREE.BoxGeometry(0.20, 0.075, 0.10),
   wheat: new THREE.CylinderGeometry(0.04, 0.085, 0.26, 6),
   fish: new THREE.SphereGeometry(0.10, 6, 5),
+  meat: new THREE.SphereGeometry(0.105, 7, 6),
+  blade: new THREE.BoxGeometry(0.045, 0.28, 0.018),
+  shield: new THREE.CylinderGeometry(0.11, 0.10, 0.03, 8),
 };
 goodGeoCache.log.rotateZ(Math.PI / 2);
 goodGeoCache.sack.scale(0.95, 1.18, 0.95);
 goodGeoCache.fish.scale(1.4, 0.45, 0.65);
+goodGeoCache.meat.scale(1.25, 0.72, 0.85);
+goodGeoCache.shield.rotateX(Math.PI / 2);
 
 const goodMatCache = new Map();
 function getGoodMat(color, metalness = 0.06, roughness = 0.78) {
@@ -1078,15 +1224,33 @@ export function createGoodMesh3D(goodType) {
     const m = new THREE.Mesh(goodGeoCache.sack, getGoodMat(c));
     m.position.y = 0.12;
     g.add(m);
-  } else if (goodType === GOODS.WATER || goodType === GOODS.BEER) {
-    const c = goodType === GOODS.WATER ? '#3c8fc4' : '#7b4b25';
-    const m = new THREE.Mesh(goodGeoCache.barrel, getGoodMat(c));
+  } else if (goodType === GOODS.WATER) {
+    const body = new THREE.Mesh(goodGeoCache.bucket, getGoodMat('#3c8fc4', 0.05, 0.65));
+    body.position.y = 0.09;
+    const rim = new THREE.Mesh(goodGeoCache.bucket, getGoodMat('#6e4a2b'));
+    rim.scale.set(1.04, 0.2, 1.04);
+    rim.position.y = 0.02;
+    g.add(body, rim);
+  } else if (goodType === GOODS.BEER) {
+    const m = new THREE.Mesh(goodGeoCache.barrel, getGoodMat('#7b4b25'));
     m.position.y = 0.11;
     g.add(m);
   } else if (goodType === GOODS.FISH) {
     const m = new THREE.Mesh(goodGeoCache.fish, getGoodMat('#70b5d9', 0.25, 0.42));
     m.position.y = 0.08;
     g.add(m);
+  } else if (goodType === GOODS.MEAT || goodType === GOODS.PIG) {
+    const m = new THREE.Mesh(goodGeoCache.meat, getGoodMat(goodType === GOODS.PIG ? '#e8a29c' : '#b84b44', 0.02, 0.62));
+    m.position.y = 0.085;
+    g.add(m);
+  } else if (goodType === GOODS.SWORD) {
+    const bl = new THREE.Mesh(goodGeoCache.blade, getGoodMat('#cbd3dc', 0.85, 0.28));
+    bl.position.y = 0.14;
+    g.add(bl);
+  } else if (goodType === GOODS.SHIELD) {
+    const sh = new THREE.Mesh(goodGeoCache.shield, getGoodMat('#4a7cc2', 0.35, 0.55));
+    sh.position.y = 0.11;
+    g.add(sh);
   } else if (goodType === GOODS.COAL || goodType === GOODS.IRON_ORE || goodType === GOODS.GOLD_ORE) {
     const c = goodType === GOODS.COAL ? '#2b2f34' : goodType === GOODS.GOLD_ORE ? '#d4a635' : '#8a5c44';
     const m = new THREE.Mesh(goodGeoCache.stone, getGoodMat(c, goodType === GOODS.GOLD_ORE ? 0.55 : 0.15, 0.72));
@@ -1111,8 +1275,56 @@ export function createGoodMesh3D(goodType) {
   return g;
 }
 
-// Create stylized articulated 3D miniature villager / soldier (rigged Blender GLB when loaded, else procedural fallback!)
+// Create stylized articulated 3D miniature villager / soldier / pack donkey
 export function createSettlerMesh3D(s) {
+  if (s.role === 'donkey' && animalGlbCache.get('donkey')) {
+    const rec = animalGlbCache.get('donkey');
+    const wrap = new THREE.Group();
+    const cloned = SkeletonUtils.clone(rec.root);
+    cloned.scale.setScalar(rec.scale);
+    cloned.position.y = rec.yOff;
+    wrap.add(cloned);
+
+    let anchorParent = cloned;
+    cloned.traverse((obj) => {
+      if (obj.name === 'CargoAnchor') anchorParent = obj;
+      if (obj.isMesh) { obj.castShadow = true; obj.receiveShadow = true; obj.frustumCulled = false; }
+    });
+    const cargoHolder = new THREE.Group();
+    cargoHolder.scale.setScalar(1.0);
+    anchorParent.add(cargoHolder);
+
+    let curGoodType = null;
+    function setCarriedGood(goodType) {
+      if (goodType === curGoodType) return;
+      curGoodType = goodType;
+      while (cargoHolder.children.length > 0) cargoHolder.remove(cargoHolder.children[0]);
+      if (goodType) {
+        const gm = createGoodMesh3D(goodType);
+        gm.scale.setScalar(1.1);
+        cargoHolder.add(gm);
+      }
+    }
+
+    const mixer = new THREE.AnimationMixer(cloned);
+    const actions = {};
+    for (const clip of rec.clips) actions[clip.name] = mixer.clipAction(clip);
+    let currentAnim = null;
+    function setAnim(name, timeScale = 1.0) {
+      const next = actions[name] || actions.Idle;
+      if (!next) return;
+      next.timeScale = timeScale;
+      if (currentAnim === next) return;
+      if (currentAnim) currentAnim.fadeOut(0.16);
+      next.reset().fadeIn(0.16).play();
+      currentAnim = next;
+    }
+    setAnim('Idle', 1.0);
+    mixer.update(0.016);
+    wrap.userData = { isRigged: true, isDonkey: true, mixer, actions, setAnim, setCarriedGood, prevX: null, prevZ: null, smoothYaw: null, role: 'donkey' };
+    return wrap;
+  }
+
   const isSoldier = s.role === 'soldier';
   const tunicHex = isSoldier
     ? (s.faction === 1 ? '#c83030' : '#2b70d6')
@@ -1146,21 +1358,24 @@ export function createSettlerMesh3D(s) {
       showSet.add('Acc_Hat_Chef');
     }
 
-    let cargoMesh = null;
+    let cargoAnchor = null;
     let toolMesh = null;
     cloned.traverse((obj) => {
-      // Hide/show Acc_* prop containers (Blender exports multi-material props as Group or Mesh!)
       if (obj.name && obj.name.startsWith('Acc_')) {
         if (obj.name === 'Acc_Cargo_Crate') {
-          cargoMesh = obj;
-          obj.visible = false;
+          cargoAnchor = obj;
+          // Hide static crate mesh geometry permanently so only the ACTUAL carried 3D object shows!
+          obj.visible = true;
+          obj.traverse((ch) => {
+            if (ch.isMesh) ch.visible = false;
+          });
         } else {
           const vis = showSet.has(obj.name);
           obj.visible = vis;
           if (vis && obj.name.startsWith('Acc_Tool_')) toolMesh = obj;
         }
       }
-      if (obj.isMesh) {
+      if (obj.isMesh && obj.visible) {
         obj.castShadow = true;
         obj.receiveShadow = true;
         obj.frustumCulled = false;
@@ -1179,6 +1394,36 @@ export function createSettlerMesh3D(s) {
       }
     });
 
+    // Attach dynamic cargo holder to Chest-parented Acc_Cargo_Crate anchor (right between both gripping palms!)
+    const cargoHolder = new THREE.Group();
+    if (cargoAnchor) {
+      // Counter-rotate if Blender bone matrix rotated local Y/Z so carried goods sit upright!
+      cargoAnchor.add(cargoHolder);
+    } else {
+      cargoHolder.position.set(0, 0.62, 0.25);
+      cloned.add(cargoHolder);
+    }
+
+    let curGoodType = null;
+    function setCarriedGood(goodType) {
+      if (goodType === curGoodType) return;
+      curGoodType = goodType;
+      while (cargoHolder.children.length > 0) cargoHolder.remove(cargoHolder.children[0]);
+      if (!goodType) return;
+      const gm = createGoodMesh3D(goodType);
+      // Center vertically on palm grip height and size cleanly between the two hands (~0.18m wide in Blender units)
+      const box = new THREE.Box3().setFromObject(gm);
+      const sz = new THREE.Vector3();
+      const ct = new THREE.Vector3();
+      box.getSize(sz);
+      box.getCenter(ct);
+      const maxDim = Math.max(sz.x, sz.y, sz.z, 0.01);
+      const fit = goodType === GOODS.WOOD || goodType === GOODS.PLANK ? 0.30 / maxDim : 0.21 / maxDim;
+      gm.scale.setScalar(fit);
+      gm.position.set(-ct.x * fit, -ct.y * fit, -ct.z * fit);
+      cargoHolder.add(gm);
+    }
+
     const mixer = new THREE.AnimationMixer(cloned);
     const actions = {};
     for (const clip of rigged.clips) {
@@ -1195,15 +1440,16 @@ export function createSettlerMesh3D(s) {
       currentAnim = next;
     }
     setAnim('Idle', 1.0);
-    // Offset phase slightly per settler so they never march in robotic unison!
+    // Offset phase slightly per settler and advance 1 tiny tick so newly spawned rigs never flash bind pose!
     if (actions.Walk) actions.Walk.time = (s.id || 1) * 0.23;
+    mixer.update(0.016);
 
     wrap.userData = {
       isRigged: true,
       mixer,
       actions,
       setAnim,
-      cargoMesh,
+      setCarriedGood,
       toolMesh,
       prevX: null,
       prevZ: null,

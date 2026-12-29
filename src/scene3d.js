@@ -5,9 +5,9 @@ import { hasMatchingMineSign } from './mapGen.js';
 import { diagnoseRoadFailure, findRoadPath } from './pathfinding.js';
 import { buildRoad, callGeologist, demolishBuilding, findHQ, placeBuilding, placeFlag, toggleBuildingPause } from './simulation.js';
 import { createRendererAndLighting } from './lighting3d.js';
-import { buildNatureInstanced, createBuildingMesh3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadBuildingGlbs, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime } from './models3d.js';
+import { buildNatureInstanced, createAnimalMesh3D, createBuildingMesh3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, hasLoadedAnimalGlb, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadAnimalGlbs, preloadBuildingGlbs, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime } from './models3d.js';
 import { buildBuildingYardsMesh, buildRoadsMesh, buildTerrain3D, buildTerritoryBorderMesh } from './terrain3d.js';
-import { gridTo3D, worldToNearestGrid } from './worldMath.js';
+import { WATER_LEVEL, gridTo3D, worldToNearestGrid } from './worldMath.js';
 
 export function createScene3D(container, initialState, callbacks = {}) {
   const scene = new THREE.Scene();
@@ -63,6 +63,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
   const buildingMeshes = new Map(); // id -> { group, stateKey }
   const flagMeshes = new Map();     // id -> THREE.Group
   const settlerMeshes = new Map();  // id -> THREE.Group
+  const animalMeshes = new Map();   // id (or negative farm-pig id) -> THREE.Group
 
   let lastRoadHash = -1;
   let lastBorderHash = -1;
@@ -91,6 +92,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
   // Preload all Tripo/Blender .glb models cleanly in chunks (4 concurrent requests)
   preloadBuildingGlbs();
   preloadTreeGlbs();
+  preloadAnimalGlbs();
   tryLoadSkinnedGlb('villager', 1.12);
 
   function focusOnHQ() {
@@ -128,6 +130,8 @@ export function createScene3D(container, initialState, callbacks = {}) {
     flagMeshes.clear();
     for (const s of settlerMeshes.values()) scene.remove(s);
     settlerMeshes.clear();
+    for (const a of animalMeshes.values()) scene.remove(a);
+    animalMeshes.clear();
 
     terrainPack = buildTerrain3D(state.map);
     scene.add(terrainPack.seaFloor, terrainPack.terrainMesh, terrainPack.waterMesh);
@@ -364,7 +368,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
         if (mesh) mesh.visible = false;
         continue;
       }
-      if (!mesh || (villagerRigReady && !mesh.userData.isRigged)) {
+      if (!mesh || (villagerRigReady && !mesh.userData.isRigged && s.role !== 'donkey') || (s.role === 'donkey' && hasLoadedAnimalGlb('donkey') && !mesh.userData.isDonkey)) {
         if (mesh) scene.remove(mesh);
         mesh = createSettlerMesh3D(s);
         scene.add(mesh);
@@ -414,14 +418,16 @@ export function createScene3D(container, initialState, callbacks = {}) {
         }
 
         const working = s.state === 'outdoor_working' || s.state === 'building';
-        const animName = working ? 'Work' : isMoving ? (s.carrying ? 'Carry' : 'Walk') : 'Idle';
+        const animName = mesh.userData.isDonkey
+          ? (isMoving ? 'Walk' : 'Idle')
+          : working ? 'Work' : isMoving ? (s.carrying ? 'Carry' : 'Walk') : 'Idle';
         // Match full 1-second gait stride (2 steps ≈ 1.12 world units) 1:1 with real ground speed!
         const walkRate = Math.max(0.85, Math.min(4.2, (mesh.userData.smoothSpeed || 3.4) / 1.12));
         const carryRate = Math.max(0.80, Math.min(4.2, (mesh.userData.smoothSpeed || 3.0) / 1.00));
         const rate = animName === 'Work' ? 1.15 : animName === 'Carry' ? carryRate : animName === 'Walk' ? walkRate : 0.85;
         mesh.userData.setAnim(animName, rate);
-        if (mesh.userData.cargoMesh) {
-          mesh.userData.cargoMesh.visible = !!s.carrying;
+        if (mesh.userData.setCarriedGood) {
+          mesh.userData.setCarriedGood(s.carrying ? s.carrying.type : null);
         }
         mesh.userData.mixer.update(dt);
       } else {
@@ -447,6 +453,111 @@ export function createScene3D(container, initialState, callbacks = {}) {
       if (!state.settlers.has(id)) {
         scene.remove(mesh);
         settlerMeshes.delete(id);
+      }
+    }
+
+    // 3b. Living 3D Wildlife & Pigfarm Livestock (culled around camera for locked 60 FPS!)
+    const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
+    const cullR = (BASE_HALF_H / camState.zoom) * Math.max(1.3, aspect) + 16;
+    const cullR2 = cullR * cullR;
+    const aliveAnimals = new Set();
+
+    const syncOneAnimal = (key, a) => {
+      const p = gridTo3D(map, a.x, a.y);
+      const dxC = p.x - camState.target.x;
+      const dzC = p.z - camState.target.z;
+      if (dxC * dxC + dzC * dzC > cullR2) return;
+      if (!hasLoadedAnimalGlb(a.kind)) return;
+      aliveAnimals.add(key);
+
+      let mesh = animalMeshes.get(key);
+      if (!mesh) {
+        mesh = createAnimalMesh3D(a);
+        if (!mesh) return;
+        scene.add(mesh);
+        animalMeshes.set(key, mesh);
+      }
+      mesh.visible = true;
+
+      const isWaterBird = a.kind === 'duck' || a.kind === 'swan';
+      const isFlyer = a.kind === 'bird' || a.kind === 'seagull' || a.kind === 'eagle';
+      let wy = p.y;
+      if (isWaterBird) wy = WATER_LEVEL + 0.02 + Math.sin(time * 2.1 + a.id) * 0.02;
+      else if (a.kind === 'butterfly') wy = Math.max(p.y, WATER_LEVEL) + 0.65 + Math.sin(time * 3.8 + a.id) * 0.22;
+      else if (isFlyer) wy = Math.max(p.y, WATER_LEVEL) + (a.kind === 'eagle' ? 7.2 : a.kind === 'seagull' ? 5.6 : 4.8) + Math.sin(time * 1.4 + a.id) * 0.38;
+      mesh.position.set(p.x, wy, p.z);
+
+      let stepDist = 0;
+      let targetYaw = null;
+      if (isFlyer && (a.vx || a.vy)) {
+        const vx = a.vx * 2.15;
+        const vz = a.vy * 1.86;
+        if (vx * vx + vz * vz > 0.001) targetYaw = Math.atan2(vx, vz);
+      } else if (mesh.userData.prevX !== null && mesh.userData.prevZ !== null) {
+        const dx = p.x - mesh.userData.prevX;
+        const dz = p.z - mesh.userData.prevZ;
+        stepDist = Math.hypot(dx, dz);
+        if (stepDist > 0.002) targetYaw = Math.atan2(dx, dz);
+      }
+      mesh.userData.prevX = p.x;
+      mesh.userData.prevZ = p.z;
+      if (targetYaw !== null) {
+        if (mesh.userData.smoothYaw === null) mesh.userData.smoothYaw = targetYaw;
+        else {
+          let diff = targetYaw - mesh.userData.smoothYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          mesh.userData.smoothYaw += diff * Math.min(1, dt * 10);
+        }
+        mesh.rotation.y = mesh.userData.smoothYaw;
+      }
+
+      if (a.state === 'fallen') {
+        mesh.rotation.z = Math.PI * 0.5;
+        mesh.userData.setAnim('Idle', 0.01);
+      } else {
+        mesh.rotation.z = 0;
+        const isMoving = a.state === 'moving' || stepDist > 0.002;
+        if (isFlyer || a.kind === 'butterfly') {
+          mesh.userData.setAnim('Fly', a.kind === 'eagle' ? 0.65 : a.kind === 'butterfly' ? 1.5 : 1.05);
+        } else if (isWaterBird) {
+          mesh.userData.setAnim(isMoving ? 'Swim' : 'Idle', 0.95);
+        } else if ((a.kind === 'rabbit' || a.kind === 'frog') && a.state === 'moving') {
+          mesh.userData.setClipPhase('Hop', a.hopPhase || 0);
+        } else if (a.state === 'grazing' && mesh.userData.actions.Graze) {
+          mesh.userData.setAnim('Graze', 0.90);
+        } else if (isMoving && mesh.userData.actions.Walk) {
+          const instSpd = dt > 1e-4 ? stepDist / dt : 0;
+          mesh.userData.smoothSpeed = mesh.userData.smoothSpeed ? mesh.userData.smoothSpeed * 0.7 + instSpd * 0.3 : instSpd;
+          mesh.userData.setAnim('Walk', Math.max(0.75, Math.min(3.5, (mesh.userData.smoothSpeed || 1.4) / mesh.userData.stride)));
+        } else {
+          mesh.userData.setAnim('Idle', 0.90);
+        }
+      }
+      mesh.userData.mixer.update(dt);
+    };
+
+    if (state.wildlife) {
+      for (const a of state.wildlife) syncOneAnimal(a.id, a);
+    }
+    // Cute farm pigs rooting in the dirt yard outside active pigfarms!
+    for (const bld of state.buildings.values()) {
+      if (bld.type !== 'pigfarm' || bld.state !== 'active') continue;
+      for (let k = 0; k < 2; k++) {
+        const ang = time * 0.45 + k * Math.PI + bld.id;
+        syncOneAnimal(-bld.id * 10 - k, {
+          id: -bld.id * 10 - k,
+          kind: 'pig',
+          x: bld.x + 0.55 + Math.cos(ang) * 0.42,
+          y: bld.y + 0.35 + Math.sin(ang) * 0.34,
+          state: Math.sin(time * 0.6 + k * 2) > 0.25 ? 'grazing' : 'moving',
+        });
+      }
+    }
+    for (const [key, mesh] of animalMeshes) {
+      if (!aliveAnimals.has(key)) {
+        scene.remove(mesh);
+        animalMeshes.delete(key);
       }
     }
 
@@ -751,6 +862,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
       flags: state.flags.size,
       settlers: state.settlers.size,
       roads: state.roads.size,
+      wildlifeVisible: animalMeshes.size,
     };
   }
 

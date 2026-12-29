@@ -233,8 +233,9 @@ export function buildTerrain3D(map) {
   terrainMesh.receiveShadow = true;
   terrainMesh.name = 'terrain';
 
-  // Animated 3D Water Shader with turquoise shallow shore, deep ocean, foam rings & warm sun glints
-  const waterGeo = new THREE.PlaneGeometry(worldW + 110, worldD + 110, 64, 64);
+  // Animated 3D Ocean Shader — organic multi-octave FBM waves, turquoise shallows,
+  // domain-warped coastal caustics, Fresnel sky reflection & lacy shoreline surf (zero ovals!)
+  const waterGeo = new THREE.PlaneGeometry(worldW + 110, worldD + 110, 96, 96);
   waterGeo.rotateX(-Math.PI / 2);
 
   const depthSize = 128;
@@ -271,15 +272,23 @@ export function buildTerrain3D(map) {
     depthWrite: false,
     vertexShader: `
       uniform float uTime;
+      uniform sampler2D uDepthMap;
+      uniform vec2 uMapSize;
       varying vec3 vWorldPos;
-      varying float vWave;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        float w1 = sin(wp.x * 0.42 + uTime * 1.15) * cos(wp.z * 0.36 + uTime * 0.85);
-        float w2 = sin(wp.x * 0.95 - wp.z * 0.68 + uTime * 1.55) * 0.45;
-        wp.y += (w1 + w2) * 0.032;
+        vec2 uv = (wp.xz / uMapSize) + 0.5;
+        float encoded = 0.0;
+        if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+          encoded = texture2D(uDepthMap, uv).r;
+        }
+        float shoreDamp = smoothstep(0.54, 0.28, encoded);
+        // Three non-orthogonal rolling ocean swells (damped softly at the beach)
+        float w1 = sin(dot(wp.xz, vec2(0.37, 0.19)) + uTime * 0.95);
+        float w2 = sin(dot(wp.xz, vec2(-0.24, 0.44)) + uTime * 1.18 + 1.3) * 0.6;
+        float w3 = sin(dot(wp.xz, vec2(0.61, -0.31)) - uTime * 1.42) * 0.35;
+        wp.y += (w1 + w2 + w3) * 0.028 * (0.35 + 0.65 * shoreDamp);
         vWorldPos = wp.xyz;
-        vWave = w1 + w2;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -289,7 +298,45 @@ export function buildTerrain3D(map) {
       uniform vec2 uMapSize;
       uniform vec3 uSunDir;
       varying vec3 vWorldPos;
-      varying float vWave;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float amp = 0.5;
+        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+        for (int i = 0; i < 3; i++) {
+          v += amp * vnoise(p);
+          p = rot * p * 2.04 + vec2(1.7, 9.2);
+          amp *= 0.5;
+        }
+        return v;
+      }
+
+      // Organic dual-direction wave height field (zero oval/grid pattern!)
+      float waveH(vec2 xz, float t) {
+        vec2 d1 = vec2(0.898, 0.438);   // +26 deg
+        vec2 d2 = vec2(0.530, -0.848);  // -58 deg
+        float h1 = fbm(xz * 0.42 + d1 * t * 0.34);
+        float h2 = fbm(xz * 0.68 + d2 * t * 0.28 + vec2(5.2, -3.1));
+        return h1 * 0.62 + h2 * 0.38;
+      }
+
       void main() {
         vec2 uv = (vWorldPos.xz / uMapSize) + 0.5;
         float encoded = 0.0;
@@ -297,28 +344,55 @@ export function buildTerrain3D(map) {
           encoded = texture2D(uDepthMap, uv).r;
         }
         float shoreDist = (encoded - 0.5) * 1.85;
-        float shallow = smoothstep(-0.95, 0.02, shoreDist);
+        float shallow = smoothstep(-0.98, 0.04, shoreDist);
+        float midZone = smoothstep(-1.75, -0.35, shoreDist);
 
-        vec3 deepCol = vec3(0.08, 0.32, 0.50);
-        vec3 shallowCol = vec3(0.18, 0.62, 0.68);
-        vec3 col = mix(deepCol, shallowCol, shallow);
+        // Layered natural ocean palette: deep sapphire -> cerulean -> crystal turquoise shallows
+        vec3 deepCol = vec3(0.05, 0.24, 0.42);
+        vec3 midCol  = vec3(0.09, 0.46, 0.62);
+        vec3 shalCol = vec3(0.16, 0.68, 0.67);
+        vec3 col = mix(deepCol, midCol, midZone);
+        col = mix(col, shalCol, shallow * 0.92);
 
-        float r1 = sin(vWorldPos.x * 1.35 + uTime * 1.2 + vWorldPos.z * 0.65);
-        float r2 = cos(vWorldPos.z * 1.55 - uTime * 0.95 + vWorldPos.x * 0.52);
-        float shimmer = smoothstep(0.68, 1.0, (r1 * r2) * 0.5 + 0.5);
-        col += vec3(0.22, 0.30, 0.34) * shimmer * 0.35;
+        // Finite-difference organic wave normals from dual scrolling FBM
+        float eps = 0.20;
+        float hc = waveH(vWorldPos.xz, uTime);
+        float hx = waveH(vWorldPos.xz + vec2(eps, 0.0), uTime);
+        float hz = waveH(vWorldPos.xz + vec2(0.0, eps), uTime);
+        vec3 nrm = normalize(vec3((hc - hx) * 1.85, 1.0, (hc - hz) * 1.85));
 
-        float foamBand = smoothstep(-0.18, 0.02, shoreDist) * (1.0 - smoothstep(0.03, 0.14, shoreDist));
-        float foamWave = 0.6 + 0.4 * sin(shoreDist * 38.0 - uTime * 2.4 + vWorldPos.x * 0.8);
-        col = mix(col, vec3(0.92, 0.97, 1.0), clamp(foamBand * foamWave * 0.72, 0.0, 0.85));
+        // Gentle depth/swell shading modulation
+        col *= 0.88 + hc * 0.26;
 
-        vec3 nrm = normalize(vec3(cos(vWorldPos.x * 0.8 + uTime) * 0.09, 1.0, sin(vWorldPos.z * 0.9 - uTime * 0.8) * 0.09));
+        // Subtle organic domain-warped sunlit caustics ONLY in shallow coastal water
+        if (shallow > 0.15) {
+          vec2 warp = vec2(fbm(vWorldPos.xz * 0.55 + vec2(uTime * 0.18, 0.0)), fbm(vWorldPos.xz * 0.55 + vec2(0.0, -uTime * 0.16)));
+          float cRaw = fbm(vWorldPos.xz * 1.15 + warp * 1.45 + vec2(uTime * 0.12));
+          float caustic = smoothstep(0.56, 0.80, 1.0 - abs(cRaw - 0.5) * 4.2);
+          col += vec3(0.24, 0.34, 0.30) * caustic * shallow * 0.42;
+        }
+
+        // Fresnel sky reflection for realistic glossy liquid water
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        vec3 halfVec = normalize(uSunDir + viewDir);
-        float spec = pow(max(dot(nrm, halfVec), 0.0), 48.0);
-        col += vec3(1.0, 0.94, 0.78) * spec * 0.55;
+        float fresnel = pow(1.0 - max(dot(nrm, viewDir), 0.0), 3.2);
+        col = mix(col, vec3(0.65, 0.85, 0.97), clamp(fresnel * 0.58, 0.0, 0.52));
 
-        float alpha = mix(0.93, 0.76, shallow);
+        // Crisp golden sun specular glints sparkling along organic wave ridges
+        vec3 halfVec = normalize(uSunDir + viewDir);
+        float spec = pow(max(dot(nrm, halfVec), 0.0), 64.0);
+        float specSoft = pow(max(dot(nrm, halfVec), 0.0), 14.0);
+        col += vec3(1.0, 0.95, 0.82) * (spec * 0.85 + specSoft * 0.16);
+
+        // Lacy 2-layer noise-broken white shoreline surf rolling onto beaches
+        float surfNoise = fbm(vWorldPos.xz * 1.1 + vec2(uTime * 0.22, -uTime * 0.14));
+        float distWarp = shoreDist + (surfNoise - 0.5) * 0.16;
+        float foamEdge = smoothstep(-0.14, 0.01, distWarp) * (1.0 - smoothstep(0.02, 0.12, distWarp));
+        float surfRoll = smoothstep(0.35, 0.85, sin(distWarp * 28.0 - uTime * 2.1 + surfNoise * 4.0) * 0.5 + 0.5)
+                       * smoothstep(-0.34, -0.02, shoreDist) * (1.0 - smoothstep(0.01, 0.09, shoreDist));
+        float foam = clamp((foamEdge * 0.78 + surfRoll * 0.48) * smoothstep(0.28, 0.72, surfNoise), 0.0, 0.88);
+        col = mix(col, vec3(0.95, 0.98, 1.0), foam);
+
+        float alpha = mix(0.95, 0.72, shallow);
         gl_FragColor = vec4(col, alpha);
       }
     `,
