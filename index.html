@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <title>Flagstead 3D (v2)</title>
-  <link rel="stylesheet" href="./styles/v2.css" />
+  <link rel="stylesheet" href="./styles/v2.css?v=17" />
   <script type="importmap">
     {
       "imports": {
@@ -19,26 +22,26 @@
 
   <header id="v2-top-bar">
     <div class="v2-brand desk-only">
-      FLAGSTEAD <span class="tag">3D v2</span>
+      FLAGSTEAD <span class="tag">3D v2.1.0</span>
     </div>
     <button class="v2-cat-btn" data-size="small" title="Small Buildings">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/woodcutter.png" alt="Small" />
+      <img src="./assets/icons/buildings/woodcutter.png?v=17" alt="Small" />
       <span>Small</span>
     </button>
     <button class="v2-cat-btn" data-size="medium" title="Medium Buildings">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/mill.png" alt="Medium" />
+      <img src="./assets/icons/buildings/mill.png?v=17" alt="Medium" />
       <span>Medium</span>
     </button>
     <button class="v2-cat-btn" data-size="large" title="Large Buildings">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/fortress.png" alt="Large" />
+      <img src="./assets/icons/buildings/fortress.png?v=17" alt="Large" />
       <span>Large</span>
     </button>
     <button class="v2-cat-btn" data-size="mine" title="Mines">
       <span class="cat-lock hidden" aria-hidden="true">🔒</span>
-      <img src="./assets/icons/buildings/gold_mine.png" alt="Mines" />
+      <img src="./assets/icons/buildings/gold_mine.png?v=17" alt="Mines" />
       <span>Mines</span>
     </button>
     <button id="btn-road" class="v2-tool-btn">Road</button>
@@ -69,6 +72,8 @@
       <button id="menu-new-map">New Map</button>
       <a class="v2-link" href="https://gcafsylven.github.io/Flagstead/" target="_blank" rel="noopener">Open v1 2D</a>
     </div>
+    <div class="gm-sep"></div>
+    <div class="gm-ver" id="v2-version-label">Flagstead 3D · v2.1.0</div>
   </div>
 
   <div id="v2-build-drawer"></div>

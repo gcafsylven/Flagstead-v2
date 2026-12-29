@@ -6,8 +6,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS, MINERAL } from './constants.js';
 import { hashInt } from './worldMath.js';
+import { ASSET_VERSION } from './version.js';
 
-const MODEL_VERSION = '16';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const animalGlbCache = new Map(); // kind -> { root, clips, scale, yOff } | null
@@ -84,7 +84,7 @@ const MODELS_BASE_URL = new URL('../assets/models/', import.meta.url).href;
 // Attempt to load optional Tripo/Blender .glb (supports EXT_meshopt_compression natively!)
 export async function tryLoadGlb(key, targetHeight = 2.4, opts = {}) {
   if (glbCache.has(key)) return glbCache.get(key);
-  const url = `${MODELS_BASE_URL}${key}.glb?v=${MODEL_VERSION}`;
+  const url = `${MODELS_BASE_URL}${key}.glb?v=${ASSET_VERSION}`;
   try {
     const res = await fetch(url, { method: 'HEAD' });
     if (!res.ok) {
@@ -261,7 +261,7 @@ export async function preloadBuildingGlbs(keys = Object.keys(BUILDING_MODEL_SPEC
 // Load a rigged/animated Blender .glb (with NLA animation clips) for SkeletonUtils instancing!
 export async function tryLoadSkinnedGlb(key, targetHeight = 0.98) {
   if (skinnedGlbCache.has(key)) return skinnedGlbCache.get(key);
-  const url = `${MODELS_BASE_URL}${key}.glb?v=${MODEL_VERSION}`;
+  const url = `${MODELS_BASE_URL}${key}.glb?v=${ASSET_VERSION}`;
   try {
     const res = await fetch(url, { method: 'HEAD' });
     if (!res.ok) {
@@ -313,7 +313,7 @@ export async function preloadAnimalGlbs() {
     const chunk = entries.slice(i, i + chunkSize);
     await Promise.allSettled(chunk.map(async ([kind, spec]) => {
       if (animalGlbCache.has(kind)) return animalGlbCache.get(kind);
-      const url = `${MODELS_BASE_URL}animals/${kind}.glb?v=${MODEL_VERSION}`;
+      const url = `${MODELS_BASE_URL}animals/${kind}.glb?v=${ASSET_VERSION}`;
       try {
         const res = await fetch(url, { method: 'HEAD' });
         if (!res.ok) {

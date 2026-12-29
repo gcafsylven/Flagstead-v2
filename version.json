@@ -1,0 +1,33 @@
+{
+  "version": "2.1.0",
+  "assetVersion": "17",
+  "modules": [
+    "./index.html",
+    "./styles/v2.css",
+    "./src/ai.js",
+    "./src/constants.js",
+    "./src/lighting3d.js",
+    "./src/main.js",
+    "./src/mapGen.js",
+    "./src/models3d.js",
+    "./src/pathfinding.js",
+    "./src/scene3d.js",
+    "./src/sim/buildings.js",
+    "./src/sim/combat.js",
+    "./src/sim/commands.js",
+    "./src/sim/construction.js",
+    "./src/sim/logistics.js",
+    "./src/sim/outdoorWork.js",
+    "./src/sim/settlers.js",
+    "./src/sim/shared.js",
+    "./src/sim/state.js",
+    "./src/sim/territory.js",
+    "./src/sim/wildlife.js",
+    "./src/simulation.js",
+    "./src/terrain3d.js",
+    "./src/ui3d.js",
+    "./src/unlocks.js",
+    "./src/version.js",
+    "./src/worldMath.js"
+  ]
+}

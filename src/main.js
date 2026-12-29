@@ -4,6 +4,9 @@ import { SCENARIOS } from './constants.js';
 import { createGameState, stepSimulation } from './simulation.js';
 import { createScene3D } from './scene3d.js';
 import { createUI3D } from './ui3d.js';
+import { initVersionCheck } from './version.js';
+
+initVersionCheck();
 
 const mount = document.getElementById('viewport');
 let speed = 1;

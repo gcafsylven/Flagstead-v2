@@ -3,12 +3,13 @@
 import * as THREE from 'three';
 import { BUILDING_DEFS, SITE_TYPE, TERRAIN, getNeighbors } from './constants.js';
 import { ELEV_Y, WATER_LEVEL, CELL_X, CELL_Z, getMapOrigin, gridTo3D, worldToGridFloat, sampleElevationGrid, sampleHeight3D } from './worldMath.js';
+import { ASSET_QUERY } from './version.js';
 
 const TERRAIN_TEX_BASE = new URL('../assets/textures/terrain/', import.meta.url).href;
 const texLoader = new THREE.TextureLoader();
 
 function loadTiledTex(file, repeat = true) {
-  const t = texLoader.load(`${TERRAIN_TEX_BASE}${file}`);
+  const t = texLoader.load(`${TERRAIN_TEX_BASE}${file}?${ASSET_QUERY}`);
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) {
     t.wrapS = THREE.RepeatWrapping;

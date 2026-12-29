@@ -25,6 +25,7 @@ import {
   getFactionTotalGoods,
   getMineVeinInfo,
 } from './simulation.js';
+import { ASSET_QUERY } from './version.js';
 
 const ICON_BASE = new URL('../assets/icons/buildings/', import.meta.url).href;
 const SIZE_LABELS = {
@@ -138,7 +139,7 @@ export function createUI3D(stateGetter, sceneApi, actions) {
         <button class="v2-bld-tile ${ul.unlocked ? '' : 'locked'}" data-type="${type}">
           ${ul.unlocked ? '' : '<span class="tile-lock" aria-hidden="true">🔒</span>'}
           <span class="tile-name">${def.name}</span>
-          <span class="tile-img-wrap"><img src="${ICON_BASE}${type}.png" alt="${def.name}" loading="lazy" /></span>
+          <span class="tile-img-wrap"><img src="${ICON_BASE}${type}.png?${ASSET_QUERY}" alt="${def.name}" loading="lazy" /></span>
           <span class="tile-cost">${cost || 'Free'}</span>
         </button>
       `;
@@ -219,7 +220,7 @@ export function createUI3D(stateGetter, sceneApi, actions) {
     const head = `
       <div class="pop-head">
         <div class="pop-head-l">
-          <img class="pop-thumb" src="${ICON_BASE}${bld.type}.png" alt="${def.name}" />
+          <img class="pop-thumb" src="${ICON_BASE}${bld.type}.png?${ASSET_QUERY}" alt="${def.name}" />
           <div>
             <div class="v2-pop-title">${isOwn ? '' : '⚔ '}${def.name}</div>
             <div class="v2-pop-sub">${isOwn ? (def.description ? def.description.slice(0, 62) : '') : 'Rival Empire Building'}</div>
