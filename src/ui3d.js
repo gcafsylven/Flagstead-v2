@@ -131,8 +131,6 @@ export function createUI3D(stateGetter, sceneApi, actions) {
     sceneApi.setRoadMode(active, null);
     if (active) showToast('Click a flag or open tile to start drawing a 3D road.', 'info');
   });
-  topBar.querySelector('#btn-orbit-l')?.addEventListener('click', () => sceneApi.orbitStep(-1));
-  topBar.querySelector('#btn-orbit-r')?.addEventListener('click', () => sceneApi.orbitStep(1));
   topBar.querySelector('#btn-hq')?.addEventListener('click', () => sceneApi.focusOnHQ());
   topBar.querySelector('#btn-new-map')?.addEventListener('click', () => actions.newMap());
   topBar.querySelectorAll('[data-speed]').forEach((btn) => {

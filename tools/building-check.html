@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Flagstead v2 — 31 Building Facing & Verticality Audit</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #6f9e52; font-family: system-ui, -apple-system, sans-serif; }
+    #viewport { position: fixed; inset: 0; }
+    #labels { position: fixed; inset: 0; pointer-events: none; }
+    .lbl {
+      position: absolute;
+      transform: translate(-50%, 0);
+      background: rgba(24, 22, 18, 0.82);
+      color: #fff6de;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 220, 140, 0.35);
+      white-space: nowrap;
+      letter-spacing: 0.02em;
+    }
+    #hud {
+      position: fixed;
+      top: 8px; left: 10px;
+      background: rgba(24, 22, 18, 0.85);
+      color: #fff6de;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 10;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../vendor/three/three.module.js",
+        "three/addons/": "../vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="labels"></div>
+  <div id="hud">Loading 31 buildings...</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { createRendererAndLighting } from '../src/lighting3d.js';
+    import { BUILDING_MODEL_SPECS, createBuildingMesh3D, createFlagMesh3D, hasLoadedGlb, preloadBuildingGlbs } from '../src/models3d.js';
+
+    const container = document.getElementById('viewport');
+    const labelsEl = document.getElementById('labels');
+    const hud = document.getElementById('hud');
+
+    const scene = new THREE.Scene();
+    const { renderer, updateShadowFocus } = createRendererAndLighting(container, scene);
+    scene.background = new THREE.Color('#6f9e52');
+    scene.fog = null;
+
+    // Ground plane with subtle grid lines for verticality checking
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 60),
+      new THREE.MeshStandardMaterial({ color: '#6b9d47', roughness: 0.94, metalness: 0.0 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // Exact locked orthographic isometric camera from scene3d.js
+    const ISO_PITCH = 0.72;
+    const ISO_DIST = 90;
+    const keys = Object.keys(BUILDING_MODEL_SPECS);
+    const cols = 8;
+    const rows = Math.ceil(keys.length / cols);
+    const cellX = 5.8;
+    const cellZ = 6.2;
+
+    const gridW = (cols - 1) * cellX + 8.5;
+    const gridD = (rows - 1) * cellZ + 10.5;
+
+    function fitCamera() {
+      const w = window.innerWidth || container.clientWidth;
+      const h = Math.max(1, window.innerHeight || container.clientHeight);
+      const aspect = w / h;
+      const projD = gridD * Math.sin(ISO_PITCH) + 8.0;
+      const halfH = Math.max(projD * 0.5, (gridW * 0.5) / aspect) * 1.12;
+      const cam = new THREE.OrthographicCamera(-halfH * aspect, halfH * aspect, halfH, -halfH, 1, 260);
+      cam.position.set(0, Math.sin(ISO_PITCH) * ISO_DIST, Math.cos(ISO_PITCH) * ISO_DIST);
+      cam.lookAt(0, 0.8, 0.2);
+      cam.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      return cam;
+    }
+
+    let camera = fitCamera();
+    updateShadowFocus(new THREE.Vector3(0, 0, 0), 34);
+
+    // Subtle vertical plumb lines & SE road stub per cell so door-to-flag alignment is crystal clear
+    const stubMat = new THREE.MeshStandardMaterial({ color: '#c49d68', roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1 });
+    const flagOffset = { x: 1.075, z: 1.86 };
+
+    const items = [];
+    async function init() {
+      await preloadBuildingGlbs(keys);
+
+      keys.forEach((key, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const px = (col - (cols - 1) * 0.5) * cellX;
+        const pz = (row - (rows - 1) * 0.5) * cellZ;
+
+        // Subtle dirt road stub from building origin (0,0) toward SE flag (+1.075, +1.86)
+        const stubLen = Math.hypot(flagOffset.x, flagOffset.z);
+        const stub = new THREE.Mesh(new THREE.PlaneGeometry(0.45, stubLen), stubMat);
+        stub.rotation.x = -Math.PI / 2;
+        stub.rotation.z = -Math.atan2(flagOffset.x, flagOffset.z);
+        stub.position.set(px + flagOffset.x * 0.5, 0.03, pz + flagOffset.z * 0.5);
+        stub.receiveShadow = true;
+        scene.add(stub);
+
+        const bld = createBuildingMesh3D(key, 'active', 1);
+        bld.position.set(px, 0, pz);
+        scene.add(bld);
+
+        const flag = createFlagMesh3D(0);
+        flag.position.set(px + flagOffset.x, 0, pz + flagOffset.z);
+        flag.scale.setScalar(0.85);
+        scene.add(flag);
+
+        const el = document.createElement('div');
+        el.className = 'lbl';
+        el.textContent = key;
+        labelsEl.appendChild(el);
+        items.push({ key, x: px, z: pz, el });
+      });
+
+      const updateLabels = () => {
+        const w = window.innerWidth || container.clientWidth;
+        const h = Math.max(1, window.innerHeight || container.clientHeight);
+        const v = new THREE.Vector3();
+        for (const it of items) {
+          v.set(it.x, 0, it.z + 2.15).project(camera);
+          it.el.style.left = `${(v.x * 0.5 + 0.5) * w}px`;
+          it.el.style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
+        }
+      };
+
+      const renderAll = () => {
+        camera = fitCamera();
+        renderer.render(scene, camera);
+        updateLabels();
+      };
+      renderAll();
+      window.addEventListener('resize', renderAll);
+      new ResizeObserver(renderAll).observe(document.documentElement);
+
+      const loadedCount = keys.filter((k) => hasLoadedGlb(k)).length;
+      hud.textContent = `Loaded ${loadedCount}/${keys.length} GLBs — locked Orthographic ISO (pitch 0.72 rad, yaw 0) · blue flag = SE (+1.075, +1.86)`;
+      window.__checkReady = true;
+    }
+
+    init().catch((err) => {
+      console.error(err);
+      hud.textContent = 'Error: ' + err.message;
+    });
+  </script>
+</body>
+</html>

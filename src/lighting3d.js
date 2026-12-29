@@ -16,9 +16,9 @@ export function createRendererAndLighting(container, scene) {
 
   container.appendChild(renderer.domElement);
 
-  // Soft sunlit sky backdrop + gentle distant aerial haze
+  // Crisp diorama sky backdrop (no fog so pulled-back orthographic camera keeps vibrant colors)
   scene.background = new THREE.Color('#8ec5eb');
-  scene.fog = new THREE.FogExp2('#a8d2eb', 0.0068);
+  scene.fog = null;
 
   // Lightweight procedural sky-to-meadow PMREM environment map so PBR stone, terracotta, iron & brass gleam naturally
   try {

@@ -13,28 +13,39 @@ export function createScene3D(container, initialState, callbacks = {}) {
   const scene = new THREE.Scene();
   const { renderer, updateShadowFocus } = createRendererAndLighting(container, scene);
 
-  // Miniature-diorama PerspectiveCamera (34° FOV, crisp ~44° pitch, orbitable)
-  const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-  const camera = new THREE.PerspectiveCamera(34, aspect, 0.5, 280);
+  // Locked Settlers II orthographic isometric camera (zero perspective leaning, no rotation)
+  const ISO_PITCH = 0.72; // ~41° classic isometric elevation
+  const ISO_DIST = 90;
+  const BASE_HALF_H = 14;
+  const initAspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
+  const camera = new THREE.OrthographicCamera(
+    -BASE_HALF_H * initAspect,
+    BASE_HALF_H * initAspect,
+    BASE_HALF_H,
+    -BASE_HALF_H,
+    1,
+    260
+  );
 
   const camState = {
     target: new THREE.Vector3(0, 0.8, 0),
-    distance: 28,
-    yaw: 0.42,
-    pitch: 0.78, // ~45° isometric diorama angle
+    zoom: 1.0,
     keys: new Set(),
   };
 
   function applyCamera() {
-    const horiz = Math.cos(camState.pitch) * camState.distance;
-    const vert = Math.sin(camState.pitch) * camState.distance;
+    const horiz = Math.cos(ISO_PITCH) * ISO_DIST;
+    const vert = Math.sin(ISO_PITCH) * ISO_DIST;
     camera.position.set(
-      camState.target.x + Math.sin(camState.yaw) * horiz,
+      camState.target.x,
       camState.target.y + vert,
-      camState.target.z + Math.cos(camState.yaw) * horiz
+      camState.target.z + horiz
     );
     camera.lookAt(camState.target);
-    updateShadowFocus(camState.target, Math.max(24, camState.distance * 1.15));
+    camera.zoom = camState.zoom;
+    camera.updateProjectionMatrix();
+    const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
+    updateShadowFocus(camState.target, Math.max(24, (BASE_HALF_H / camState.zoom) * Math.max(1.25, aspect) * 1.25));
   }
 
   let state = initialState;
@@ -85,10 +96,8 @@ export function createScene3D(container, initialState, callbacks = {}) {
     const hq = findHQ(state, FACTION.PLAYER);
     if (hq) {
       const p = gridTo3D(state.map, hq.x, hq.y);
-      camState.target.set(p.x, p.y * 0.65, p.z + 1.2);
-      camState.distance = 26;
-      camState.yaw = 0.42;
-      camState.pitch = 0.78;
+      camState.target.set(p.x, p.y * 0.5, p.z + 0.8);
+      camState.zoom = 1.05;
       applyCamera();
     }
   }
@@ -532,31 +541,28 @@ export function createScene3D(container, initialState, callbacks = {}) {
     callbacks.onSelect?.(null);
   }
 
-  // Smooth pan (left-drag / touch), orbit (right-drag / Q-E), zoom (wheel)
-  let dragMode = null;
+  // Smooth locked-iso pan (left- or right-drag / touch) & zoom (wheel)
+  let dragging = false;
+  let dragButton = 0;
   let lastX = 0, lastY = 0, movedDist = 0;
   const dom = renderer.domElement;
 
   dom.addEventListener('contextmenu', (e) => e.preventDefault());
   dom.addEventListener('pointerdown', (e) => {
-    dragMode = e.button === 2 ? 'orbit' : 'pan';
+    dragging = true;
+    dragButton = e.button;
     lastX = e.clientX; lastY = e.clientY; movedDist = 0;
   });
   window.addEventListener('pointermove', (e) => {
-    if (dragMode) {
+    if (dragging) {
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX; lastY = e.clientY;
       movedDist += Math.hypot(dx, dy);
-      if (dragMode === 'orbit') {
-        camState.yaw -= dx * 0.007;
-        camState.pitch = Math.max(0.38, Math.min(1.25, camState.pitch + dy * 0.006));
-      } else {
-        const panScale = camState.distance * 0.0014;
-        const cosY = Math.cos(camState.yaw), sinY = Math.sin(camState.yaw);
-        camState.target.x += (-dx * cosY - dy * sinY) * panScale;
-        camState.target.z += (dx * sinY - dy * cosY) * panScale;
-      }
+      const rect = dom.getBoundingClientRect();
+      const worldPerPx = (2 * BASE_HALF_H / camState.zoom) / Math.max(1, rect.height);
+      camState.target.x -= dx * worldPerPx;
+      camState.target.z -= (dy * worldPerPx) / Math.sin(ISO_PITCH);
       applyCamera();
     } else {
       const v = pickVertex(e.clientX, e.clientY);
@@ -573,14 +579,14 @@ export function createScene3D(container, initialState, callbacks = {}) {
     }
   });
   window.addEventListener('pointerup', (e) => {
-    if (dragMode === 'pan' && movedDist < 7 && e.target === dom) {
+    if (dragging && dragButton === 0 && movedDist < 7 && e.target === dom) {
       handlePrimaryClick(e.clientX, e.clientY);
     }
-    dragMode = null;
+    dragging = false;
   });
   dom.addEventListener('wheel', (e) => {
     e.preventDefault();
-    camState.distance = Math.max(10, Math.min(62, camState.distance * (1 + Math.sign(e.deltaY) * 0.1)));
+    camState.zoom = Math.max(0.45, Math.min(2.4, camState.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
     applyCamera();
   }, { passive: false });
 
@@ -593,8 +599,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
       callbacks.onSelect?.(null);
       callbacks.onStateChange?.();
     } else if (e.key.toLowerCase() === 'r') {
-      camState.yaw = 0.42;
-      camState.pitch = 0.78;
+      camState.zoom = 1.0;
       applyCamera();
     }
   });
@@ -603,29 +608,31 @@ export function createScene3D(container, initialState, callbacks = {}) {
   window.addEventListener('resize', () => {
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
-    camera.aspect = w / h;
+    const aspect = w / h;
+    camera.left = -BASE_HALF_H * aspect;
+    camera.right = BASE_HALF_H * aspect;
+    camera.top = BASE_HALF_H;
+    camera.bottom = -BASE_HALF_H;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
+    applyCamera();
   });
 
   function updateKeyboardPan(dt) {
-    const speed = camState.distance * 0.75 * dt;
-    const cosY = Math.cos(camState.yaw), sinY = Math.sin(camState.yaw);
+    const speed = (16 / camState.zoom) * dt;
     let moved = false;
     if (camState.keys.has('w') || camState.keys.has('arrowup')) {
-      camState.target.x -= sinY * speed; camState.target.z -= cosY * speed; moved = true;
+      camState.target.z -= speed; moved = true;
     }
     if (camState.keys.has('s') || camState.keys.has('arrowdown')) {
-      camState.target.x += sinY * speed; camState.target.z += cosY * speed; moved = true;
+      camState.target.z += speed; moved = true;
     }
     if (camState.keys.has('a') || camState.keys.has('arrowleft')) {
-      camState.target.x -= cosY * speed; camState.target.z += sinY * speed; moved = true;
+      camState.target.x -= speed; moved = true;
     }
     if (camState.keys.has('d') || camState.keys.has('arrowright')) {
-      camState.target.x += cosY * speed; camState.target.z -= sinY * speed; moved = true;
+      camState.target.x += speed; moved = true;
     }
-    if (camState.keys.has('q')) { camState.yaw += 1.4 * dt; moved = true; }
-    if (camState.keys.has('e')) { camState.yaw -= 1.4 * dt; moved = true; }
     if (moved) applyCamera();
   }
 
@@ -665,8 +672,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     setPlaceType,
     setRoadMode,
     focusOnHQ,
-    resetCamera: () => { camState.yaw = 0.42; camState.pitch = 0.78; applyCamera(); },
-    orbitStep: (dir = 1) => { camState.yaw += dir * 0.45; applyCamera(); },
+    resetCamera: () => { camState.zoom = 1.0; applyCamera(); },
     getUIState: () => ui,
     pauseSelected: () => {
       if (ui.selected?.type === 'building') {

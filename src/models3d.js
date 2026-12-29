@@ -7,7 +7,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS } from './constants.js';
 import { hashInt } from './worldMath.js';
 
-const MODEL_VERSION = '7';
+const MODEL_VERSION = '8';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const tunicMatCache = new Map(); // hex -> cloned MAT_Tunic THREE.Material
@@ -78,10 +78,12 @@ function enableShadows(obj) {
   return obj;
 }
 
+const MODELS_BASE_URL = new URL('../assets/models/', import.meta.url).href;
+
 // Attempt to load optional Tripo/Blender .glb (supports EXT_meshopt_compression natively!)
 export async function tryLoadGlb(key, targetHeight = 2.4, opts = {}) {
   if (glbCache.has(key)) return glbCache.get(key);
-  const url = `./assets/models/${key}.glb?v=${MODEL_VERSION}`;
+  const url = `${MODELS_BASE_URL}${key}.glb?v=${MODEL_VERSION}`;
   try {
     const res = await fetch(url, { method: 'HEAD' });
     if (!res.ok) {
@@ -90,16 +92,22 @@ export async function tryLoadGlb(key, targetHeight = 2.4, opts = {}) {
     }
     const gltf = await gltfLoader.loadAsync(url);
     const root = gltf.scene;
-    const box = new THREE.Box3().setFromObject(root);
+    const tiltGroup = new THREE.Group();
+    if (opts.rotX || opts.rotZ) {
+      tiltGroup.rotation.set(opts.rotX || 0, 0, opts.rotZ || 0);
+    }
+    tiltGroup.add(root);
+    tiltGroup.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(tiltGroup);
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
     box.getSize(size);
     box.getCenter(center);
     const scale = size.y > 0.001 ? targetHeight / size.y : 1;
-    root.scale.setScalar(scale);
-    root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+    tiltGroup.scale.setScalar(scale);
+    tiltGroup.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
     const pivot = new THREE.Group();
-    pivot.add(root);
+    pivot.add(tiltGroup);
     if (opts.rotY) pivot.rotation.y = opts.rotY;
     if (opts.yOffset) pivot.position.y = opts.yOffset;
     const wrap = new THREE.Group();
@@ -122,39 +130,44 @@ export function getLoadedGlbClone(key) {
   return g ? g.clone(true) : null;
 }
 
-// Proportional heights & optional facing overrides for all 31 Flagstead buildings (raw Tripo GLBs load directly via MeshoptDecoder)
+// Proportional heights & SE-flag facing overrides for all 31 Flagstead buildings.
+// SE flag offset is (+1.075, +1.86) => ~0.54 rad (+31°) east of +Z.
+// HQ's Blender-baked gate faces +Z; raw Tripo GLBs export canonical front face on +X.
+const SE_FACING = 0.54;
+const TRIPO_SE_ROT = -Math.PI / 2 + SE_FACING;
+
 export const BUILDING_MODEL_SPECS = {
-  headquarters:   { height: 5.20, rotY: 0 },
-  woodcutter:     { height: 2.35, rotY: 0 },
-  forester:       { height: 2.35, rotY: 0 },
-  quarry:         { height: 2.15, rotY: 0 },
-  well:           { height: 1.85, rotY: 0 },
-  fishery:        { height: 2.25, rotY: 0 },
-  hunter:         { height: 2.25, rotY: 0 },
-  barbecue:       { height: 2.10, rotY: 0 },
-  barracks:       { height: 2.65, rotY: 0 },
-  house:          { height: 2.25, rotY: 0 },
-  storehouse:     { height: 3.10, rotY: 0 },
-  sawmill:        { height: 2.75, rotY: 0 },
-  mill:           { height: 3.70, rotY: 0 },
-  bakery:         { height: 2.70, rotY: 0 },
-  brewery:        { height: 2.75, rotY: 0 },
-  slaughterhouse: { height: 2.65, rotY: 0 },
-  smelter:        { height: 2.85, rotY: 0 },
-  armory:         { height: 2.75, rotY: 0 },
-  metalworks:     { height: 2.70, rotY: 0 },
-  mint:           { height: 2.85, rotY: 0 },
-  school:         { height: 2.95, rotY: 0 },
-  guardhouse:     { height: 2.95, rotY: 0 },
-  watchtower:     { height: 3.75, rotY: 0 },
-  farm:           { height: 3.45, rotY: 0 },
-  pigfarm:        { height: 3.15, rotY: 0 },
-  donkeyfarm:     { height: 3.15, rotY: 0 },
-  fortress:       { height: 4.15, rotY: 0 },
-  coal_mine:      { height: 2.30, rotY: 0 },
-  iron_mine:      { height: 2.30, rotY: 0 },
-  gold_mine:      { height: 2.30, rotY: 0 },
-  granite_mine:   { height: 2.30, rotY: 0 },
+  headquarters:   { height: 5.20, rotY: SE_FACING },
+  woodcutter:     { height: 2.35, rotY: TRIPO_SE_ROT },
+  forester:       { height: 2.35, rotY: TRIPO_SE_ROT },
+  quarry:         { height: 2.15, rotY: TRIPO_SE_ROT },
+  well:           { height: 1.85, rotY: TRIPO_SE_ROT },
+  fishery:        { height: 2.25, rotY: TRIPO_SE_ROT },
+  hunter:         { height: 2.25, rotY: TRIPO_SE_ROT },
+  barbecue:       { height: 2.10, rotY: TRIPO_SE_ROT },
+  barracks:       { height: 2.65, rotY: TRIPO_SE_ROT },
+  house:          { height: 2.25, rotY: TRIPO_SE_ROT },
+  storehouse:     { height: 3.10, rotY: TRIPO_SE_ROT },
+  sawmill:        { height: 2.75, rotY: TRIPO_SE_ROT },
+  mill:           { height: 3.70, rotY: TRIPO_SE_ROT },
+  bakery:         { height: 2.70, rotY: TRIPO_SE_ROT },
+  brewery:        { height: 2.75, rotY: TRIPO_SE_ROT },
+  slaughterhouse: { height: 2.65, rotY: TRIPO_SE_ROT },
+  smelter:        { height: 2.85, rotY: TRIPO_SE_ROT },
+  armory:         { height: 2.75, rotY: TRIPO_SE_ROT },
+  metalworks:     { height: 2.70, rotY: TRIPO_SE_ROT },
+  mint:           { height: 2.85, rotY: TRIPO_SE_ROT },
+  school:         { height: 2.95, rotY: TRIPO_SE_ROT },
+  guardhouse:     { height: 2.95, rotY: TRIPO_SE_ROT },
+  watchtower:     { height: 3.75, rotY: TRIPO_SE_ROT },
+  farm:           { height: 3.45, rotY: TRIPO_SE_ROT },
+  pigfarm:        { height: 3.15, rotY: TRIPO_SE_ROT },
+  donkeyfarm:     { height: 3.15, rotY: TRIPO_SE_ROT },
+  fortress:       { height: 4.15, rotY: TRIPO_SE_ROT },
+  coal_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },
+  iron_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },
+  gold_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },
+  granite_mine:   { height: 2.30, rotY: TRIPO_SE_ROT },
 };
 
 export async function preloadBuildingGlbs(keys = Object.keys(BUILDING_MODEL_SPECS)) {
@@ -171,7 +184,7 @@ export async function preloadBuildingGlbs(keys = Object.keys(BUILDING_MODEL_SPEC
 // Load a rigged/animated Blender .glb (with NLA animation clips) for SkeletonUtils instancing!
 export async function tryLoadSkinnedGlb(key, targetHeight = 0.98) {
   if (skinnedGlbCache.has(key)) return skinnedGlbCache.get(key);
-  const url = `./assets/models/${key}.glb?v=${MODEL_VERSION}`;
+  const url = `${MODELS_BASE_URL}${key}.glb?v=${MODEL_VERSION}`;
   try {
     const res = await fetch(url, { method: 'HEAD' });
     if (!res.ok) {
