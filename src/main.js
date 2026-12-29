@@ -19,6 +19,10 @@ const sceneApi = createScene3D(mount, state, {
   onToast: (msg, kind) => uiApi?.showToast(msg, kind),
   onSelect: (sel) => uiApi?.renderPopup(sel),
   onStateChange: () => uiApi?.updateResources(),
+  onSetSpeed: (sp) => {
+    speed = sp;
+    uiApi?.syncSpeedButtons?.(sp);
+  },
 });
 
 uiApi = createUI3D(() => state, sceneApi, {

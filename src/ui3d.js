@@ -622,5 +622,5 @@ export function createUI3D(stateGetter, sceneApi, actions) {
     });
   });
 
-  return { showToast, renderPopup, refreshPopup, renderDrawer, updateResources };
+  return { showToast, renderPopup, refreshPopup, renderDrawer, updateResources, syncSpeedButtons };
 }

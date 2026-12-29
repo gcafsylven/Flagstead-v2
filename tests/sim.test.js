@@ -996,7 +996,9 @@ function runTests() {
     });
   };
   assert.equal(getBuildingUnlockStatus(ulState, 'woodcutter').unlocked, true, 'Woodcutter starts unlocked');
-  assert.equal(getBuildingUnlockStatus(ulState, 'barracks').unlocked, true, 'Barracks starts unlocked');
+  assert.equal(getBuildingUnlockStatus(ulState, 'quarry').unlocked, true, 'Quarry starts unlocked');
+  assert.equal(getBuildingUnlockStatus(ulState, 'barracks').unlocked, false, 'Barracks starts locked until Woodcutter + Quarry are active');
+  assert.equal(getBuildingUnlockStatus(ulState, 'sawmill').unlocked, false, 'Sawmill starts locked until Woodcutter + Quarry are active');
   assert.equal(getBuildingUnlockStatus(ulState, 'storehouse').unlocked, false, 'Storehouse starts locked until basic economy is active');
   assert.equal(getBuildingUnlockStatus(ulState, 'house').unlocked, false, 'Peasant House starts locked');
   assert.equal(getBuildingUnlockStatus(ulState, 'school').unlocked, false, 'School starts locked');
@@ -1005,7 +1007,10 @@ function runTests() {
   assert.equal(getBuildingUnlockStatus(ulState, 'coal_mine').unlocked, false, 'Coal Mine starts locked');
   assert.equal(getBuildingUnlockStatus(ulState, 'armory').unlocked, false, 'Armory starts locked');
   assert.equal(getBuildingUnlockStatus(ulState, 'mint').unlocked, false, 'Mint starts locked');
-  addActive('woodcutter'); addActive('sawmill'); addActive('quarry');
+  addActive('woodcutter'); addActive('quarry');
+  assert.equal(getBuildingUnlockStatus(ulState, 'barracks').unlocked, true, 'Barracks unlocks after Woodcutter + Quarry');
+  assert.equal(getBuildingUnlockStatus(ulState, 'sawmill').unlocked, true, 'Sawmill unlocks after Woodcutter + Quarry');
+  addActive('sawmill');
   assert.equal(getBuildingUnlockStatus(ulState, 'storehouse').unlocked, true, 'Storehouse unlocks after Woodcutter + Sawmill + Quarry');
   assert.equal(getBuildingUnlockStatus(ulState, 'house').unlocked, true, 'House unlocks after Woodcutter + Sawmill + Quarry');
   addActive('house');

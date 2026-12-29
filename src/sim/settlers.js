@@ -232,6 +232,8 @@ export function updateSettlers(state, dt) {
           } else if (s.workSub === 'saw') {
             emitSound(state, 'saw', s.x, s.y, true);
             addEffect(state, 'spark', s.x, s.y, { color: '#d6a96a', duration: 0.34 });
+          } else if (s.workSub === 'draw_water') {
+            emitSound(state, 'splash', s.x, s.y, true);
           }
         }
       }
@@ -404,13 +406,33 @@ export function onSettlerArrived(state, s) {
       sendSettlerHome(state, s);
       return;
     }
+    // When a Pack Donkey arrives on its road, relieve & send home the human carrier (frees +1 adult worker!)
+    if (s.role === 'donkey' && road.carrierId && road.carrierId !== s.id) {
+      const oldHuman = state.settlers.get(road.carrierId);
+      road.carrierId = null;
+      if (oldHuman) {
+        for (const f of state.flags.values()) {
+          if (f.faction !== road.faction) continue;
+          for (const g of f.goods) {
+            if (g.reservedByCarrierId === oldHuman.id) g.reservedByCarrierId = null;
+          }
+        }
+        if (oldHuman.carrying) {
+          const dropF = state.flags.get(road.flagA) || state.flags.get(road.flagB);
+          if (dropF) dropF.goods.push(oldHuman.carrying);
+          oldHuman.carrying = null;
+        }
+        oldHuman.roadId = null;
+        sendSettlerHome(state, oldHuman);
+      }
+    }
     s.returningToMid = false;
     s.state = 'carrier_idle';
     updateIdleCarrier(state, s);
     return;
   }
 
-  // Carrier arriving at flag to pick up a reserved good
+  // Carrier / Donkey arriving at flag to pick up reserved good(s) (Donkey carries up to 2 at once!)
   if (s.state === 'carrier_pickup') {
     const road = state.roads.get(s.roadId);
     if (!road) { sendSettlerHome(state, s); return; }
@@ -420,53 +442,67 @@ export function onSettlerArrived(state, s) {
       s.state = 'carrier_idle';
       return;
     }
-    const gIdx = srcFlag.goods.findIndex((g) => g.reservedByCarrierId === s.id);
-    if (gIdx === -1) {
+    const maxCarry = s.role === 'donkey' ? 2 : 1;
+    const picked = [];
+    for (let gi = srcFlag.goods.length - 1; gi >= 0 && picked.length < maxCarry; gi--) {
+      if (srcFlag.goods[gi].reservedByCarrierId === s.id) {
+        const [good] = srcFlag.goods.splice(gi, 1);
+        good.reservedByCarrierId = null;
+        picked.push(good);
+      }
+    }
+    if (!picked.length) {
       s.state = 'carrier_idle';
       return;
     }
-    const [good] = srcFlag.goods.splice(gIdx, 1);
-    good.reservedByCarrierId = null;
-    s.carrying = good;
+    s.carrying = picked[0];
+    s.carryingExtra = picked[1] || null;
     s.state = 'carrier_deliver';
-    road.trafficCount = (road.trafficCount || 0) + 0.35;
+    road.trafficCount = (road.trafficCount || 0) + 0.35 * picked.length;
 
     const pts = road.flagA === srcFlag.id ? road.path : [...road.path].reverse();
     setSettlerPath(s, pts);
     return;
   }
 
-  // Carrier arriving at destination flag with good
+  // Carrier / Donkey arriving at destination flag with good(s)
   if (s.state === 'carrier_deliver') {
     const road = state.roads.get(s.roadId);
     const dstFlag = state.flags.get(s.dropoffFlagId);
-    const good = s.carrying;
+    const carried = [s.carrying, s.carryingExtra].filter(Boolean);
     s.carrying = null;
+    s.carryingExtra = null;
 
-    if (good && dstFlag) {
+    if (carried.length && dstFlag) {
       if (road) {
-        road.trafficCount = (road.trafficCount || 0) + 1;
+        road.trafficCount = (road.trafficCount || 0) + carried.length;
         if (!road.isUpgraded && road.trafficCount >= 45) {
           road.isUpgraded = true;
           addEffect(state, 'promote', dstFlag.x, dstFlag.y, { text: 'Stone Road!', color: '#e6d8b5' });
         }
       }
 
-      if (dstFlag.id === good.destFlagId && good.destBuildingId) {
-        const targetBld = state.buildings.get(good.destBuildingId);
+      // Separate goods destined for dstFlag's attached building vs relay goods!
+      const doorGoods = [];
+      for (const good of carried) {
+        if (dstFlag.id === good.destFlagId && good.destBuildingId && state.buildings.has(good.destBuildingId)) {
+          doorGoods.push(good);
+        } else {
+          dstFlag.goods.push(good);
+          if (dstFlag.id === good.destFlagId) routeGoodFromFlag(state, good, dstFlag);
+        }
+      }
+
+      if (doorGoods.length > 0) {
+        const targetBld = state.buildings.get(doorGoods[0].destBuildingId);
         if (targetBld) {
-          // Walk all the way from the flag to the building's front door before handing over the good!
-          s.carrying = good;
+          s.carrying = doorGoods[0];
+          s.carryingExtra = doorGoods[1] || null;
           s.deliverBuildingId = targetBld.id;
           s.state = 'carrier_entering_building';
           setSettlerPath(s, [getBuildingDoorPoint(state, targetBld)]);
           return;
         }
-        dstFlag.goods.push(good);
-        routeGoodFromFlag(state, good, dstFlag);
-      } else {
-        // Put on relay flag for the next carrier
-        dstFlag.goods.push(good);
       }
     }
 
@@ -474,18 +510,23 @@ export function onSettlerArrived(state, s) {
     return;
   }
 
-  // Carrier reaches building door -> deliver good & walk back out to the flag
+  // Carrier / Donkey reaches building door -> deliver good(s) & walk back out to the flag
   if (s.state === 'carrier_entering_building') {
     const targetBld = state.buildings.get(s.deliverBuildingId);
     const dstFlag = state.flags.get(s.dropoffFlagId);
-    const good = s.carrying;
+    const carried = [s.carrying, s.carryingExtra].filter(Boolean);
     s.carrying = null;
+    s.carryingExtra = null;
     s.deliverBuildingId = null;
-    if (good && targetBld) {
-      deliverGoodToBuilding(state, good, targetBld);
-    } else if (good && dstFlag) {
-      dstFlag.goods.push(good);
-      routeGoodFromFlag(state, good, dstFlag);
+    for (const good of carried) {
+      if (targetBld && good.destBuildingId === targetBld.id) {
+        deliverGoodToBuilding(state, good, targetBld);
+      } else if (good.destBuildingId && state.buildings.has(good.destBuildingId)) {
+        deliverGoodToBuilding(state, good, state.buildings.get(good.destBuildingId));
+      } else if (dstFlag) {
+        dstFlag.goods.push(good);
+        routeGoodFromFlag(state, good, dstFlag);
+      }
     }
     if (dstFlag) {
       s.state = 'carrier_exiting_building';
@@ -642,6 +683,12 @@ export function onSettlerArrived(state, s) {
       if (bld) updateSettlerHeading(s, (bld.x + 0.35) - s.x, (bld.y + 0.38) - s.y);
       s.state = 'outdoor_working';
       s.actionTimer = 3.8;
+      return;
+    } else if (s.workSub === 'draw_water') {
+      const bld = state.buildings.get(s.homeBuildingId);
+      if (bld) updateSettlerHeading(s, (bld.x + 0.25) - s.x, (bld.y + 0.15) - s.y);
+      s.state = 'outdoor_working';
+      s.actionTimer = 3.2;
       return;
     }
     s.state = 'outdoor_working';
@@ -803,6 +850,17 @@ export function updateIdleCarrier(state, carrier) {
 
   if (bestPick) {
     bestPick.good.reservedByCarrierId = carrier.id;
+    // Pack donkeys can carry a 2nd unreserved good heading along the same road direction!
+    if (carrier.role === 'donkey') {
+      for (const extra of bestPick.src.goods) {
+        if (extra === bestPick.good || extra.reservedByCarrierId || !extra.destFlagId) continue;
+        const fPath = findFlagPath(state, bestPick.src.id, extra.destFlagId, carrier.faction);
+        if (fPath && fPath.roads.length > 0 && fPath.roads[0] === road.id) {
+          extra.reservedByCarrierId = carrier.id;
+          break;
+        }
+      }
+    }
     carrier.pickupFlagId = bestPick.src.id;
     carrier.dropoffFlagId = bestPick.dst.id;
     carrier.state = 'carrier_pickup';

@@ -106,12 +106,14 @@ export function finishOutdoorWork(state, worker) {
     worker.carrying = { type: GOODS.MEAT };
   } else if (worker.workSub === 'saw') {
     worker.carrying = { type: GOODS.PLANK };
+  } else if (worker.workSub === 'draw_water') {
+    worker.carrying = { type: GOODS.WATER };
   }
 
   const flag = state.flags.get(bld.flagId);
   const rx = flag ? flag.x : bld.x;
   const ry = flag ? flag.y : bld.y;
-  const backPath = worker.workSub === 'saw'
+  const backPath = worker.workSub === 'saw' || worker.workSub === 'draw_water'
     ? [{ x: rx, y: ry }]
     : findGridPath(state, worker.targetX, worker.targetY, rx, ry, {
       maxNodes: worker.workSub === 'fish' ? 1100 : 250,

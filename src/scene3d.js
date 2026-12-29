@@ -13,10 +13,10 @@ export function createScene3D(container, initialState, callbacks = {}) {
   const scene = new THREE.Scene();
   const { renderer, updateShadowFocus } = createRendererAndLighting(container, scene);
 
-  // Dynamic orthographic camera: more top-down when zoomed out, more forward-facing 3D diorama tilt when zoomed in!
+  // Wider dynamic orthographic tilt: high top-down overview zoomed out (~54°), low forward 3D view zoomed in (~15°)!
   function getCameraPitch(zoom) {
     const t = Math.max(0, Math.min(1, (zoom - 0.45) / (2.6 - 0.45)));
-    return 0.78 - Math.pow(t, 0.85) * 0.40;
+    return 0.94 - Math.pow(t, 0.82) * 0.68;
   }
   const ISO_DIST = 90;
   const BASE_HALF_H = 13.2;
@@ -74,22 +74,73 @@ export function createScene3D(container, initialState, callbacks = {}) {
   let lastNatureHash = -1;
   let fishTiles = [];
 
-  // Chimney smoke puff pool for active operating buildings
+  // Exact Blender-measured chimney top offsets for ALL chimney buildings (normalized post-scale/rot local coords!)
   const BUILDING_CHIMNEY_OFFSETS = {
-    headquarters:   { x: -0.25, y: 4.15, z: -0.55, dark: false },
-    bakery:         { x: 0.42,  y: 2.55, z: -0.28, dark: false },
-    smelter:        { x: 0.38,  y: 2.75, z: -0.22, dark: true },
-    armory:         { x: 0.44,  y: 2.65, z: -0.24, dark: true },
-    metalworks:     { x: 0.42,  y: 2.60, z: -0.20, dark: true },
-    mint:           { x: 0.36,  y: 2.75, z: -0.24, dark: true },
-    brewery:        { x: 0.38,  y: 2.60, z: -0.20, dark: false },
-    barbecue:       { x: 0.28,  y: 2.20, z: -0.10, dark: false },
-    house:          { x: 0.32,  y: 2.15, z: -0.20, dark: false },
-    school:         { x: 0.36,  y: 2.78, z: -0.22, dark: false },
-    slaughterhouse: { x: 0.35,  y: 2.48, z: -0.18, dark: false },
-    sawmill:        { x: 0.42,  y: 2.58, z: -0.24, dark: false },
-    fortress:       { x: 0.55,  y: 3.70, z: -0.40, dark: false },
+    headquarters:   { x: 0.64,  y: 3.39, z: -1.35, dark: false },
+    woodcutter:     { x: 0.45,  y: 2.66, z: 0.20,  dark: false },
+    forester:       { x: 0.62,  y: 2.10, z: -0.01, dark: false },
+    quarry:         { x: 0.64,  y: 2.33, z: -0.72, dark: false },
+    well:           { x: 0.20,  y: 2.30, z: -1.12, dark: false },
+    fishery:        { x: -0.03, y: 2.35, z: -0.22, dark: false },
+    hunter:         { x: 0.88,  y: 2.45, z: -0.44, dark: false },
+    barbecue:       { x: -0.20, y: 2.39, z: -0.66, dark: false },
+    barracks:       { x: -0.47, y: 3.01, z: 0.03,  dark: false },
+    house:          { x: 0.25,  y: 2.40, z: -0.41, dark: false },
+    storehouse:     { x: -0.90, y: 3.55, z: -1.52, dark: false },
+    sawmill:        { x: 0.02,  y: 2.84, z: -0.26, dark: false },
+    bakery:         { x: 0.93,  y: 3.06, z: -0.50, dark: false },
+    brewery:        { x: 0.91,  y: 3.04, z: -0.44, dark: false },
+    slaughterhouse: { x: 1.09,  y: 3.03, z: -0.42, dark: false },
+    smelter:        { x: 1.57,  y: 2.95, z: -1.14, dark: true },
+    armory:         { x: 0.90,  y: 3.00, z: -0.86, dark: true },
+    metalworks:     { x: 0.22,  y: 2.84, z: -0.69, dark: true },
+    mint:           { x: -1.32, y: 3.24, z: -0.65, dark: true },
+    school:         { x: -0.20, y: 2.51, z: -0.22, dark: false },
+    guardhouse:     { x: -1.32, y: 3.06, z: 0.40,  dark: false },
+    farm:           { x: -1.55, y: 3.84, z: -0.66, dark: false },
+    pigfarm:        { x: -0.90, y: 3.32, z: -0.69, dark: false },
+    donkeyfarm:     { x: 1.37,  y: 3.59, z: -0.64, dark: false },
+    fortress:       { x: 0.22,  y: 3.37, z: -1.32, dark: false },
   };
+  const demolishFireGroup = new THREE.Group();
+  scene.add(demolishFireGroup);
+  const activeFires = new Map(); // effectId -> { group, decal, debris, flames, spriteList, x, y, z, age, dur }
+  let ashDecalMatCache = null;
+  function getAshDecalMat() {
+    if (ashDecalMatCache) return ashDecalMatCache;
+    const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+    g.addColorStop(0.0, 'rgba(22, 16, 12, 0.94)');
+    g.addColorStop(0.45, 'rgba(38, 26, 18, 0.78)');
+    g.addColorStop(0.75, 'rgba(54, 38, 24, 0.34)');
+    g.addColorStop(1.0, 'rgba(54, 38, 24, 0.00)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+    let s = 419; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    for (let i = 0; i < 18; i++) {
+      const a = rnd() * Math.PI * 2, d = rnd() * 28;
+      ctx.fillStyle = rnd() < 0.5 ? 'rgba(255, 110, 28, 0.72)' : 'rgba(255, 196, 68, 0.65)';
+      ctx.beginPath(); ctx.ellipse(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 3 + rnd() * 5, 1.5 + rnd() * 2.5, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    ashDecalMatCache = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    return ashDecalMatCache;
+  }
+  let flameSpriteTexCache = null;
+  function getFlameSpriteTex() {
+    if (flameSpriteTexCache) return flameSpriteTexCache;
+    const c = document.createElement('canvas'); c.width = 64; c.height = 96;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 68, 3, 32, 52, 34);
+    g.addColorStop(0.0, 'rgba(255, 250, 190, 1.0)');
+    g.addColorStop(0.28, 'rgba(255, 185, 52, 0.92)');
+    g.addColorStop(0.62, 'rgba(235, 76, 18, 0.55)');
+    g.addColorStop(1.0, 'rgba(180, 28, 6, 0.00)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(32, 56, 26, 40, 0, 0, Math.PI * 2); ctx.fill();
+    flameSpriteTexCache = new THREE.CanvasTexture(c); flameSpriteTexCache.colorSpace = THREE.SRGBColorSpace;
+    return flameSpriteTexCache;
+  }
   const smokeGroup = new THREE.Group();
   scene.add(smokeGroup);
   const smokeGeo = new THREE.SphereGeometry(0.18, 7, 6);
@@ -226,11 +277,12 @@ export function createScene3D(container, initialState, callbacks = {}) {
     selected: null,
   };
 
-  // Preload all Tripo/Blender .glb models cleanly in chunks (4 concurrent requests)
+  // Preload all Tripo/Blender .glb models cleanly in chunks (smaller people so they fit cleanly under building doors!)
   preloadBuildingGlbs();
   preloadTreeGlbs();
   preloadAnimalGlbs();
-  tryLoadSkinnedGlb('villager', 1.12);
+  tryLoadSkinnedGlb('villager', 0.82);
+  tryLoadSkinnedGlb('villager_female', 0.82);
 
   function focusOnHQ() {
     const hq = findHQ(state, FACTION.PLAYER);
@@ -485,6 +537,18 @@ export function createScene3D(container, initialState, callbacks = {}) {
         const axis = rec.group.userData.sailsAxis || 'z';
         rec.group.userData.sails.rotation[axis] -= spinRate * dt;
       }
+      if (rec.group.userData.wellCrank && bld.state === 'active') {
+        const ww = bld.workerId ? state.settlers.get(bld.workerId) : null;
+        const drawing = ww && ww.workSub === 'draw_water' && ww.state === 'outdoor_working';
+        if (drawing) {
+          rec.group.userData.wellCrank.rotation.y += dt * 5.2;
+        }
+        if (rec.group.userData.wellBucket) {
+          const baseY = rec.group.userData.wellBucketBaseY ?? 0.25;
+          const lift = drawing ? Math.sin(time * 2.4 + bld.id) * 0.16 + 0.08 : 0;
+          rec.group.userData.wellBucket.position.y = baseY + lift;
+        }
+      }
       if (rec.group.userData.sawhorseLog) {
         rec.group.userData.sawhorseLog.visible = bld.state === 'active' && !bld.paused && !!bld.isWorking;
       }
@@ -521,13 +585,98 @@ export function createScene3D(container, initialState, callbacks = {}) {
     if (smokeSpawnAccum >= 0.24) {
       smokeSpawnAccum = 0;
       for (const bld of state.buildings.values()) {
-        if (bld.state !== 'active' || bld.paused || !bld.isWorking) continue;
+        if (bld.state !== 'active' || bld.paused || (!bld.isWorking && bld.type !== 'headquarters')) continue;
         const off = BUILDING_CHIMNEY_OFFSETS[bld.type];
         if (!off) continue;
-        if (Math.random() > 0.38) continue;
+        if (Math.random() > 0.42) continue;
         const bp = gridTo3D(map, bld.x, bld.y);
-        if (Math.hypot(bp.x - camState.target.x, bp.z - camState.target.z) > 42) continue;
+        if (Math.hypot(bp.x - camState.target.x, bp.z - camState.target.z) > 44) continue;
         spawnSmokePuff(bp.x + off.x, bp.y + off.y, bp.z + off.z, off.dark);
+      }
+    }
+
+    // Roaring 3D burning fire collapses when buildings are demolished!
+    if (state.effects) {
+      for (const fx of state.effects) {
+        if (fx.type !== 'demolish_fire') continue;
+        if (!fx.__spawned3d) {
+          fx.__spawned3d = true;
+          const bp = gridTo3D(map, fx.x, fx.y);
+          const fg = new THREE.Group();
+          fg.position.set(bp.x, bp.y, bp.z);
+
+          // Feathered circular ash & glowing ember decal on ground (NO blocky black box!)
+          const decal = new THREE.Mesh(new THREE.PlaneGeometry(2.75, 2.75), getAshDecalMat());
+          decal.rotation.x = -Math.PI / 2;
+          decal.position.y = 0.05;
+          fg.add(decal);
+
+          // Tumbled charred broken timber beams
+          const debris = new THREE.Group();
+          const beamMat = new THREE.MeshStandardMaterial({ color: '#2b2019', roughness: 0.96 });
+          const beamSpecs = [
+            [-0.42, 0.10, 0.18, 0.92, 0.12, 0.14, 0.25, 0.4, 0.18],
+            [0.36, 0.12, -0.16, 0.86, 0.11, 0.13, -0.18, -0.6, -0.22],
+            [0.05, 0.14, 0.28, 0.78, 0.10, 0.12, 0.32, 1.1, 0.10],
+            [-0.18, 0.18, -0.24, 0.72, 0.10, 0.12, -0.28, 0.9, -0.35],
+            [0.24, 0.08, 0.38, 0.56, 0.09, 0.10, 0.06, 0.2, 0.12],
+          ];
+          for (const [bx, by, bz, bw, bh, bd, rx, ry, rz] of beamSpecs) {
+            const bm = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), beamMat);
+            bm.position.set(bx, by, bz); bm.rotation.set(rx, ry, rz);
+            bm.castShadow = true; debris.add(bm);
+          }
+          fg.add(debris);
+
+          // Soft additive glowing flame sprites + rising ember sparks
+          const flames = new THREE.Group();
+          const flameTex = getFlameSpriteTex();
+          const flameSpecs = [
+            [0, 0.68, 0, 1.25, 1.75],
+            [-0.38, 0.50, 0.20, 0.88, 1.28],
+            [0.38, 0.54, -0.16, 0.95, 1.38],
+            [0.14, 0.44, 0.34, 0.76, 1.10],
+            [-0.18, 0.48, -0.30, 0.82, 1.20],
+          ];
+          const spriteList = [];
+          for (const [sx, sy, sz, sw, sh] of flameSpecs) {
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+              map: flameTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.92,
+            }));
+            sp.position.set(sx, sy, sz);
+            sp.scale.set(sw, sh, 1);
+            flames.add(sp);
+            spriteList.push({ sp, baseY: sy, sw, sh, phase: Math.random() * 6.28 });
+          }
+          fg.add(flames);
+          demolishFireGroup.add(fg);
+          activeFires.set(`${Math.random()}`, { group: fg, decal, debris, flames, spriteList, x: bp.x, y: bp.y, z: bp.z, age: 0, dur: fx.duration || 4.2, smokeT: 0 });
+        }
+      }
+    }
+    for (const [fk, fr] of activeFires) {
+      fr.age += dt;
+      if (fr.age >= fr.dur) {
+        demolishFireGroup.remove(fr.group);
+        activeFires.delete(fk);
+        continue;
+      }
+      const u = fr.age / fr.dur;
+      const env = u < 0.14 ? u / 0.14 : Math.max(0.0, 1 - (u - 0.14) / 0.86);
+      const debrisEnv = Math.max(0.32, 1 - u * 0.62);
+      fr.debris.scale.set(debrisEnv, debrisEnv, debrisEnv);
+      fr.decal.material.opacity = Math.min(1, env * 1.4);
+      for (const it of fr.spriteList) {
+        const w = 0.86 + Math.sin(time * 16 + it.phase) * 0.16;
+        const h = 0.82 + Math.sin(time * 21 + it.phase * 1.3) * 0.22;
+        it.sp.scale.set(it.sw * w * env, it.sh * h * env, 1);
+        it.sp.position.y = it.baseY * env + Math.sin(time * 12 + it.phase) * 0.06;
+        it.sp.material.opacity = Math.max(0, env * 0.92);
+      }
+      fr.smokeT += dt;
+      if (fr.smokeT >= 0.15) {
+        fr.smokeT = 0;
+        spawnSmokePuff(fr.x + (Math.random() - 0.5) * 0.55, fr.y + 0.95 * env + 0.28, fr.z + (Math.random() - 0.5) * 0.55, true);
       }
     }
     for (const p of smokePool) {
@@ -636,8 +785,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
       }
     }
 
-    // 3. Articulated / Rigged Blender 3D Villagers & Soldiers (hot-swaps seamlessly once villager.glb loads!)
+    // 3. Articulated / Rigged Blender 3D Villagers, Peasant Women & Soldiers
     const villagerRigReady = hasLoadedSkinnedGlb('villager');
+    const femaleRigReady = hasLoadedSkinnedGlb('villager_female');
     for (const [id, s] of state.settlers) {
       const hidden = s.state === 'inside_building' || s.state === 'child_studying' || s.exitDelay > 0;
       let mesh = settlerMeshes.get(id);
@@ -645,9 +795,16 @@ export function createScene3D(container, initialState, callbacks = {}) {
         if (mesh) mesh.visible = false;
         continue;
       }
-      if (!mesh || (villagerRigReady && !mesh.userData.isRigged && s.role !== 'donkey') || (s.role === 'donkey' && hasLoadedAnimalGlb('donkey') && !mesh.userData.isDonkey)) {
+      const wantFemale = s.role !== 'soldier' && s.role !== 'donkey' && s.gender === 'female' && femaleRigReady;
+      if (
+        !mesh ||
+        (villagerRigReady && !mesh.userData.isRigged && s.role !== 'donkey') ||
+        (wantFemale && !mesh.userData.isFemale) ||
+        (s.role === 'donkey' && hasLoadedAnimalGlb('donkey') && !mesh.userData.isDonkey)
+      ) {
         if (mesh) scene.remove(mesh);
         mesh = createSettlerMesh3D(s);
+        mesh.userData.isFemale = wantFemale;
         scene.add(mesh);
         settlerMeshes.set(id, mesh);
       }
@@ -688,6 +845,12 @@ export function createScene3D(container, initialState, callbacks = {}) {
         if (hb) {
           const hp = gridTo3D(map, hb.x, hb.y);
           forcedYaw = Math.atan2((hp.x + 1.12) - wx, (hp.z + 0.88) - wz);
+        }
+      } else if (s.workSub === 'draw_water' && s.state === 'outdoor_working' && s.homeBuildingId) {
+        const hb = state.buildings.get(s.homeBuildingId);
+        if (hb) {
+          const hp = gridTo3D(map, hb.x, hb.y);
+          forcedYaw = Math.atan2((hp.x + 0.55) - wx, (hp.z + 0.30) - wz);
         }
       }
 
@@ -735,11 +898,13 @@ export function createScene3D(container, initialState, callbacks = {}) {
         const working = s.state === 'outdoor_working' || s.state === 'building';
         const animName = mesh.userData.isDonkey
           ? (isMoving ? 'Walk' : 'Idle')
-          : working ? 'Work' : isMoving ? (s.carrying ? 'Carry' : 'Walk') : 'Idle';
-        // Match full 1-second gait stride (2 steps ≈ 1.12 world units) 1:1 with real ground speed!
-        const walkRate = Math.max(0.85, Math.min(4.2, (mesh.userData.smoothSpeed || 3.4) / 1.12));
-        const carryRate = Math.max(0.80, Math.min(4.2, (mesh.userData.smoothSpeed || 3.0) / 1.00));
-        const rate = animName === 'Work' ? 1.15 : animName === 'Carry' ? carryRate : animName === 'Walk' ? walkRate : 0.85;
+          : working
+            ? (s.workSub === 'saw' ? 'Saw' : s.workSub === 'fish' ? 'Fish' : s.workSub === 'plant' ? 'Dig' : 'Work')
+            : isMoving ? (s.carrying ? 'Carry' : 'Walk') : 'Idle';
+        // Match full 1-second gait stride (2 steps ≈ 0.88 world units at new smaller scale!) 1:1 with real ground speed!
+        const walkRate = Math.max(0.85, Math.min(4.5, (mesh.userData.smoothSpeed || 3.4) / 0.88));
+        const carryRate = Math.max(0.80, Math.min(4.5, (mesh.userData.smoothSpeed || 3.0) / 0.80));
+        const rate = animName === 'Saw' ? 1.55 : animName === 'Fish' ? 0.90 : animName === 'Dig' ? 1.15 : animName === 'Work' ? 1.15 : animName === 'Carry' ? carryRate : animName === 'Walk' ? walkRate : 0.85;
         mesh.userData.setAnim(animName, rate);
         if (mesh.userData.setToolVisible) {
           mesh.userData.setToolVisible(!s.carrying);
@@ -748,10 +913,12 @@ export function createScene3D(container, initialState, callbacks = {}) {
           const fishingNow = s.workSub === 'fish' && s.state === 'outdoor_working';
           mesh.userData.fishingLine.visible = fishingNow;
           if (fishingNow) {
-            mesh.userData.fishingLine.position.y = 1.00 + Math.sin(time * 3.8 + id) * 0.04;
+            mesh.userData.fishingLine.position.y = 0.56 + Math.sin(time * 3.8 + id) * 0.035;
           }
         }
-        if (mesh.userData.setCarriedGood) {
+        if (mesh.userData.setCarriedGoods) {
+          mesh.userData.setCarriedGoods(s.carrying ? s.carrying.type : null, s.carryingExtra ? s.carryingExtra.type : null);
+        } else if (mesh.userData.setCarriedGood) {
           mesh.userData.setCarriedGood(s.carrying ? s.carrying.type : null);
         }
         mesh.userData.mixer.update(dt);
@@ -1079,7 +1246,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
         const dist = Math.max(10, Math.hypot(p1.x - p0.x, p1.y - p0.y));
         const midX = (p0.x + p1.x) * 0.5;
         const midY = (p0.y + p1.y) * 0.5;
-        const scale = dist / Math.max(10, prevPinchDist);
+        const scale = 1 + (dist / Math.max(10, prevPinchDist) - 1) * 0.72;
         camState.zoom = Math.max(0.45, Math.min(2.6, camState.zoom * scale));
         panByPixels(midX - prevPinchMidX, midY - prevPinchMidY);
         prevPinchDist = dist;
@@ -1126,12 +1293,17 @@ export function createScene3D(container, initialState, callbacks = {}) {
 
   dom.addEventListener('wheel', (e) => {
     e.preventDefault();
-    camState.zoom = Math.max(0.45, Math.min(2.6, camState.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+    const clampedDelta = Math.max(-55, Math.min(55, e.deltaY));
+    camState.zoom = Math.max(0.45, Math.min(2.6, camState.zoom * Math.exp(-clampedDelta * 0.0018)));
     applyCamera();
   }, { passive: false });
 
   window.addEventListener('keydown', (e) => {
     camState.keys.add(e.key.toLowerCase());
+    if (e.code === 'Digit1' || e.code === 'Numpad1') { callbacks.onSetSpeed?.(1); return; }
+    if (e.code === 'Digit2' || e.code === 'Numpad2') { callbacks.onSetSpeed?.(2); return; }
+    if (e.code === 'Digit3' || e.code === 'Numpad3') { callbacks.onSetSpeed?.(4); return; }
+    if (e.code === 'Digit0' || e.code === 'Numpad0' || e.code === 'KeyP') { callbacks.onSetSpeed?.(0); return; }
     if (e.key === 'Escape') {
       setPlaceType(null);
       setRoadMode(false);

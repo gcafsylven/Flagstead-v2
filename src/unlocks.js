@@ -10,16 +10,18 @@ const ANY_MINE_TYPES = ['coal_mine', 'iron_mine', 'gold_mine', 'granite_mine'];
 //   - string: that exact building type must be active
 //   - { anyOf: string[], label: string }: at least one listed building type must be active
 export const BUILDING_UNLOCK_RULES = {
-  // Tier 1: Always unlocked (basic resources, shelter basics, food basics & Barracks)
+  // Tier 0: Woodcutter & Quarry first before anything else!
   woodcutter: [],
-  forester: [],
-  sawmill: [],
   quarry: [],
-  well: [],
-  fishery: [],
-  hunter: [],
-  barbecue: [],
-  barracks: [],
+
+  // Tier 1: Unlocked once both Woodcutter and Quarry are active
+  forester: ['woodcutter', 'quarry'],
+  sawmill: ['woodcutter', 'quarry'],
+  well: ['woodcutter', 'quarry'],
+  fishery: ['woodcutter', 'quarry'],
+  hunter: ['woodcutter', 'quarry'],
+  barbecue: ['woodcutter', 'quarry'],
+  barracks: ['woodcutter', 'quarry'],
 
   // Tier 2: Peasant House & Storehouse (once basic lumber + stone industry is running)
   house: ['woodcutter', 'sawmill', 'quarry'],

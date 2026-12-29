@@ -223,6 +223,30 @@ export function updateBuildings(state, dt) {
           }
         }
       } else if (def.action === 'produce') {
+        // Well worker steps out of the Well House cottage door to crank up fresh water from the stone well!
+        if (b.type === 'well' && b.workerId && state.settlers.has(b.workerId)) {
+          const ww = state.settlers.get(b.workerId);
+          if (ww.state !== 'inside_building') {
+            b.isWorking = true;
+            continue;
+          }
+          if (flag.goods.length < 8) {
+            b.workTimer += dt;
+            if (b.workTimer >= 2.2) {
+              b.workTimer = 0;
+              const door = getBuildingDoorPoint(state, b);
+              ww.x = door.x;
+              ww.y = door.y;
+              ww.targetX = b.x + 0.50;
+              ww.targetY = b.y + 0.24;
+              ww.workSub = 'draw_water';
+              setSettlerPath(ww, [{ x: ww.targetX, y: ww.targetY }]);
+              ww.state = 'outdoor_going';
+              b.isWorking = true;
+            }
+          }
+          continue;
+        }
         // Sawmill worker physically steps outside to the sawhorse & saws lumber with a handsaw!
         if (b.type === 'sawmill' && b.workerId && state.settlers.has(b.workerId)) {
           const carp = state.settlers.get(b.workerId);

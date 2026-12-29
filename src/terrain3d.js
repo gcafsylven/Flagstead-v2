@@ -75,11 +75,11 @@ function sampleBiomeData(map, gx, gy, elev, outColor, outWeights) {
   g += (n1 + n2) * 0.95;
   b += (n1 + n2) * 0.4;
 
-  // Wet darkened shoreline band right along water level
+  // Wet darkened shoreline band right along water level (wider smooth wet-sand beach sheen!)
   const hWorld = elev * ELEV_Y;
-  if (hWorld > WATER_LEVEL - 0.16 && hWorld < WATER_LEVEL + 0.18) {
-    const wet = 1 - Math.abs(hWorld - WATER_LEVEL) / 0.18;
-    const darken = 1 - Math.max(0, wet) * 0.26;
+  if (hWorld > WATER_LEVEL - 0.18 && hWorld < WATER_LEVEL + 0.30) {
+    const wet = 1 - Math.abs(hWorld - WATER_LEVEL) / 0.30;
+    const darken = 1 - Math.max(0, wet) * 0.24;
     r *= darken; g *= darken; b *= darken;
   }
 
@@ -234,23 +234,14 @@ export function buildTerrain3D(map) {
         vec3 patchTint = mix(vec3(1.0), warmClover, smoothstep(0.15, 0.68, pA) * 0.48 * grassMask);
         patchTint = mix(patchTint, mossyPatch, smoothstep(-0.15, -0.68, pA) * 0.44 * grassMask);
         patchTint = mix(patchTint, loamSpeck, smoothstep(0.68, 0.96, pB * pFine) * 0.34 * grassMask);
-        // Subtle round meadow blossom dots sprinkled across sunlit turf (zero boxy floor() squares!)
-        vec2 fCell = vTerrainWorldPos.xz * 1.9;
-        vec2 fId = floor(fCell);
-        vec2 fUv = fract(fCell) - 0.5;
-        float fHash = fract(sin(dot(fId, vec2(12.9898, 78.233))) * 43758.5453);
-        vec2 fOff = vec2(fract(fHash * 17.3) - 0.5, fract(fHash * 31.7) - 0.5) * 0.48;
-        float fDot = 1.0 - smoothstep(0.05, 0.14, length(fUv - fOff));
-        float flowerMask = step(0.92, fHash) * fDot * smoothstep(-0.1, 0.4, pA) * grassMask;
-        vec3 flowerCol = fHash > 0.96 ? vec3(0.98, 0.91, 0.55) : vec3(0.97, 0.97, 0.92);
-        terrainTexCol = mix(terrainTexCol * patchTint, flowerCol, flowerMask * 0.48);
+        terrainTexCol *= patchTint;
 
         // Subtle warm/cool painterly meadow dapple
         float dapple = 1.0 + sin(vTerrainWorldPos.x * 0.18 + vTerrainWorldPos.z * 0.13) * 0.055;
         diffuseColor.rgb *= terrainTexCol * dapple;`
       );
   };
-  mat.customProgramCacheKey = () => 'flagstead-hd-terrain-v3';
+  mat.customProgramCacheKey = () => 'flagstead-hd-terrain-v4';
 
   const terrainMesh = new THREE.Mesh(geo, mat);
   terrainMesh.receiveShadow = true;
@@ -406,16 +397,18 @@ export function buildTerrain3D(map) {
         float specSoft = pow(max(dot(nrm, halfVec), 0.0), 14.0);
         col += vec3(1.0, 0.95, 0.82) * (spec * 0.85 + specSoft * 0.16);
 
-        // Lacy 2-layer noise-broken white shoreline surf rolling onto beaches
-        float surfNoise = fbm(vWorldPos.xz * 1.1 + vec2(uTime * 0.22, -uTime * 0.14));
-        float distWarp = shoreDist + (surfNoise - 0.5) * 0.16;
-        float foamEdge = smoothstep(-0.14, 0.01, distWarp) * (1.0 - smoothstep(0.02, 0.12, distWarp));
-        float surfRoll = smoothstep(0.35, 0.85, sin(distWarp * 28.0 - uTime * 2.1 + surfNoise * 4.0) * 0.5 + 0.5)
-                       * smoothstep(-0.34, -0.02, shoreDist) * (1.0 - smoothstep(0.01, 0.09, shoreDist));
-        float foam = clamp((foamEdge * 0.78 + surfRoll * 0.48) * smoothstep(0.28, 0.72, surfNoise), 0.0, 0.88);
+        // Soft feathered shoreline surf fading gently onto wet sand (no hard sharp ocean/beach cut!)
+        float surfNoise = fbm(vWorldPos.xz * 1.05 + vec2(uTime * 0.18, -uTime * 0.12));
+        float distWarp = shoreDist + (surfNoise - 0.5) * 0.22;
+        float foamEdge = smoothstep(-0.22, -0.02, distWarp) * (1.0 - smoothstep(0.00, 0.12, distWarp));
+        float surfRoll = smoothstep(0.40, 0.88, sin(distWarp * 22.0 - uTime * 1.85 + surfNoise * 3.6) * 0.5 + 0.5)
+                       * smoothstep(-0.46, -0.06, shoreDist) * (1.0 - smoothstep(-0.01, 0.08, shoreDist));
+        float foam = clamp((foamEdge * 0.58 + surfRoll * 0.34) * smoothstep(0.24, 0.72, surfNoise), 0.0, 0.74);
         col = mix(col, vec3(0.95, 0.98, 1.0), foam);
 
-        float alpha = mix(0.95, 0.72, shallow);
+        // Smooth shoreline transparency fade from crystal turquoise shallows down to 0.0 on dry sand
+        float shoreFade = smoothstep(0.07, -0.28, distWarp);
+        float alpha = mix(0.95, 0.74, shallow) * shoreFade;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -471,14 +464,14 @@ function getYardDirtMaterial() {
   return yardDirtMat;
 }
 
-// Visual center offsets matching BUILDING_MODEL_SPECS in models3d.js so dirt yards hug each building footprint!
+// Visual center offsets matching scaled-up BUILDING_MODEL_SPECS in models3d.js so dirt yards hug each building!
 const YARD_OFFSETS = {
-  headquarters: { radius: 3.70, back: 0.95, side: -0.35 },
-  fortress:     { radius: 2.85, back: 0.45, side: 0.0 },
-  farm:         { radius: 2.75, back: 0.40, side: 0.0 },
-  storehouse:   { radius: 2.45, back: 0.35, side: 0.0 },
-  pigfarm:      { radius: 2.55, back: 0.35, side: 0.0 },
-  donkeyfarm:   { radius: 2.55, back: 0.35, side: 0.0 },
+  headquarters: { radius: 4.10, back: 0.95, side: -0.35 },
+  fortress:     { radius: 3.15, back: 0.45, side: 0.0 },
+  farm:         { radius: 3.05, back: 0.40, side: 0.0 },
+  storehouse:   { radius: 2.75, back: 0.35, side: 0.0 },
+  pigfarm:      { radius: 2.85, back: 0.35, side: 0.0 },
+  donkeyfarm:   { radius: 2.85, back: 0.35, side: 0.0 },
 };
 
 export function buildBuildingYardsMesh(state) {
@@ -522,9 +515,12 @@ export function buildBuildingYardsMesh(state) {
   return group;
 }
 
-// Cached seamless procedural CanvasTexture materials for richly textured dirt paths & cobblestone roads
+// Cached seamless procedural CanvasTexture materials for clean packed-earth dirt paths,
+// continuous cobblestone main roads, and 360° radial junction pads (zero square overhang artifacts!)
 let dirtRoadMatCache = null;
 let stoneRoadMatCache = null;
+let dirtPadMatCache = null;
+let stonePadMatCache = null;
 
 function createRoadTexture(isStone) {
   const w = 256;
@@ -535,83 +531,55 @@ function createRoadTexture(isStone) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, w, h);
 
-  // Deterministic pseudo-random helper
   let s = isStone ? 9187 : 4219;
   const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 
   if (!isStone) {
-    // Organic packed dirt path with feathered grass-blending edges, worn wheel tracks & scattered pebbles
+    // Smooth warm packed-earth dirt path (NO twin wheel-rut lines!) with feathered grass-blending edges
     const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0.00, 'rgba(138, 108, 68, 0.00)');
-    grad.addColorStop(0.11, 'rgba(138, 108, 68, 0.58)');
-    grad.addColorStop(0.22, 'rgba(168, 134, 88, 0.94)');
-    grad.addColorStop(0.50, 'rgba(182, 147, 98, 0.98)');
-    grad.addColorStop(0.78, 'rgba(168, 134, 88, 0.94)');
-    grad.addColorStop(0.89, 'rgba(138, 108, 68, 0.58)');
-    grad.addColorStop(1.00, 'rgba(138, 108, 68, 0.00)');
+    grad.addColorStop(0.00, 'rgba(156, 124, 82, 0.00)');
+    grad.addColorStop(0.14, 'rgba(156, 124, 82, 0.56)');
+    grad.addColorStop(0.28, 'rgba(178, 144, 98, 0.94)');
+    grad.addColorStop(0.50, 'rgba(186, 152, 106, 0.96)');
+    grad.addColorStop(0.72, 'rgba(178, 144, 98, 0.94)');
+    grad.addColorStop(0.86, 'rgba(156, 124, 82, 0.56)');
+    grad.addColorStop(1.00, 'rgba(156, 124, 82, 0.00)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle darker twin footpath / cartwheel ruts
-    for (const cx of [w * 0.34, w * 0.66]) {
-      const rut = ctx.createLinearGradient(cx - 26, 0, cx + 26, 0);
-      rut.addColorStop(0, 'rgba(98, 72, 42, 0.00)');
-      rut.addColorStop(0.5, 'rgba(98, 72, 42, 0.28)');
-      rut.addColorStop(1, 'rgba(98, 72, 42, 0.00)');
-      ctx.fillStyle = rut;
-      ctx.fillRect(cx - 26, 0, 52, h);
-    }
-
-    // Center slightly lighter sandy crown
-    const crown = ctx.createLinearGradient(w * 0.40, 0, w * 0.60, 0);
-    crown.addColorStop(0, 'rgba(218, 186, 134, 0.00)');
-    crown.addColorStop(0.5, 'rgba(218, 186, 134, 0.22)');
-    crown.addColorStop(1, 'rgba(218, 186, 134, 0.00)');
-    ctx.fillStyle = crown;
-    ctx.fillRect(w * 0.40, 0, w * 0.20, h);
-
-    // Loamy blotches & soil grain (tile vertically!)
-    for (let i = 0; i < 420; i++) {
-      const x = 22 + rnd() * (w - 44);
+    // Rich organic soil mottling & subtle warm/cool loam grain (tiled vertically)
+    for (let i = 0; i < 480; i++) {
+      const x = 24 + rnd() * (w - 48);
       const y = rnd() * h;
-      const r = 1.5 + rnd() * 6.5;
+      const r = 2.0 + rnd() * 7.5;
       const shade = rnd();
-      ctx.fillStyle = shade < 0.45
-        ? `rgba(116, 86, 52, ${0.14 + rnd() * 0.16})`
+      ctx.fillStyle = shade < 0.40
+        ? `rgba(132, 100, 62, ${0.12 + rnd() * 0.14})`
         : shade < 0.80
-          ? `rgba(210, 178, 126, ${0.14 + rnd() * 0.16})`
-          : `rgba(92, 68, 40, ${0.16 + rnd() * 0.16})`;
-      ctx.beginPath(); ctx.ellipse(x, y, r * 1.1, r * 0.8, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
-      if (y < 10) { ctx.beginPath(); ctx.ellipse(x, y + h, r * 1.1, r * 0.8, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
-      if (y > h - 10) { ctx.beginPath(); ctx.ellipse(x, y - h, r * 1.1, r * 0.8, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
+          ? `rgba(212, 180, 128, ${0.12 + rnd() * 0.14})`
+          : `rgba(112, 84, 52, ${0.12 + rnd() * 0.12})`;
+      ctx.beginPath(); ctx.ellipse(x, y, r * 1.15, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
+      if (y < 12) { ctx.beginPath(); ctx.ellipse(x, y + h, r * 1.15, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
+      if (y > h - 12) { ctx.beginPath(); ctx.ellipse(x, y - h, r * 1.15, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
     }
 
-    // Scattered tiny pebbles & grit along the path
-    for (let i = 0; i < 190; i++) {
-      const x = 28 + rnd() * (w - 56);
+    // Scattered tiny pebbles & grit
+    for (let i = 0; i < 160; i++) {
+      const x = 32 + rnd() * (w - 64);
       const y = rnd() * h;
-      const r = 1.0 + rnd() * 2.6;
-      const v = 135 + Math.floor(rnd() * 65);
-      ctx.fillStyle = `rgba(${v}, ${v - 14}, ${v - 32}, ${0.55 + rnd() * 0.3})`;
+      const r = 0.9 + rnd() * 2.2;
+      const v = 148 + Math.floor(rnd() * 58);
+      ctx.fillStyle = `rgba(${v}, ${v - 14}, ${v - 30}, ${0.42 + rnd() * 0.28})`;
       ctx.beginPath(); ctx.ellipse(x, y, r * 1.2, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
     }
-
-    // Tiny irregular edge tufts peeking inward so borders feel hand-worn, never ruler-straight
-    for (let i = 0; i < 85; i++) {
-      const left = rnd() < 0.5;
-      const x = left ? 16 + rnd() * 28 : w - 16 - rnd() * 28;
-      const y = rnd() * h;
-      ctx.fillStyle = `rgba(98, 122, 58, ${0.28 + rnd() * 0.25})`;
-      ctx.beginPath(); ctx.arc(x, y, 2.5 + rnd() * 5.0, 0, Math.PI * 2); ctx.fill();
-    }
   } else {
-    // Interlocking rounded medieval cobblestone road with mortar joints & mossy curbs!
+    // Interlocking rounded medieval cobblestone highway with clean mossy curbs
     const grad = ctx.createLinearGradient(0, 0, w, 0);
     grad.addColorStop(0.00, 'rgba(92, 96, 86, 0.00)');
-    grad.addColorStop(0.08, 'rgba(72, 78, 66, 0.82)');
-    grad.addColorStop(0.16, 'rgba(84, 80, 74, 0.98)');
-    grad.addColorStop(0.84, 'rgba(84, 80, 74, 0.98)');
-    grad.addColorStop(0.92, 'rgba(72, 78, 66, 0.82)');
+    grad.addColorStop(0.10, 'rgba(72, 78, 66, 0.85)');
+    grad.addColorStop(0.17, 'rgba(84, 80, 74, 0.98)');
+    grad.addColorStop(0.83, 'rgba(84, 80, 74, 0.98)');
+    grad.addColorStop(0.90, 'rgba(72, 78, 66, 0.85)');
     grad.addColorStop(1.00, 'rgba(92, 96, 86, 0.00)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
@@ -619,19 +587,20 @@ function createRoadTexture(isStone) {
     const rows = 10;
     const cols = 7;
     const rh = h / rows;
-    const cw = (w - 38) / cols;
+    const cw = (w - 40) / cols;
     for (let r = 0; r < rows; r++) {
       const offset = (r % 2) * (cw * 0.48);
       for (let c = -1; c <= cols; c++) {
-        const cx = 19 + c * cw + offset + (rnd() - 0.5) * 3.5;
-        const cy = r * rh + rh * 0.5 + (rnd() - 0.5) * 2.5;
+        const cx = 20 + c * cw + offset + (rnd() - 0.5) * 3.0;
+        const cy = r * rh + rh * 0.5 + (rnd() - 0.5) * 2.2;
         if (cx < 20 || cx > w - 20) continue;
         const sw = cw * (0.76 + rnd() * 0.14);
         const sh = rh * (0.70 + rnd() * 0.14);
-        const base = 122 + Math.floor(rnd() * 48);
-        const warm = Math.floor((rnd() - 0.45) * 18);
-        ctx.fillStyle = `rgb(${base + warm}, ${base + Math.floor(warm * 0.5)}, ${base - warm * 0.4})`;
+        const base = 128 + Math.floor(rnd() * 44);
+        const warm = Math.floor((rnd() - 0.45) * 16);
+        const fillCol = `rgb(${base + warm}, ${base + Math.floor(warm * 0.5)}, ${base - warm * 0.4})`;
         const drawStone = (yy) => {
+          ctx.fillStyle = fillCol;
           ctx.beginPath();
           ctx.roundRect(cx - sw * 0.5, yy - sh * 0.5, sw, sh, 6);
           ctx.fill();
@@ -640,20 +609,10 @@ function createRoadTexture(isStone) {
           ctx.ellipse(cx - sw * 0.12, yy - sh * 0.16, sw * 0.28, sh * 0.18, 0, 0, Math.PI * 2);
           ctx.fill();
         };
-        const savedFill = ctx.fillStyle;
         drawStone(cy);
-        if (cy < sh) { ctx.fillStyle = savedFill; drawStone(cy + h); }
-        if (cy > h - sh) { ctx.fillStyle = savedFill; drawStone(cy - h); }
+        if (cy < sh) drawStone(cy + h);
+        if (cy > h - sh) drawStone(cy - h);
       }
-    }
-
-    // Soft mossy stone flecks along road edges
-    for (let i = 0; i < 65; i++) {
-      const left = rnd() < 0.5;
-      const x = left ? 16 + rnd() * 20 : w - 16 - rnd() * 20;
-      const y = rnd() * h;
-      ctx.fillStyle = `rgba(92, 118, 62, ${0.32 + rnd() * 0.22})`;
-      ctx.beginPath(); ctx.arc(x, y, 2.2 + rnd() * 3.8, 0, Math.PI * 2); ctx.fill();
     }
   }
 
@@ -663,6 +622,72 @@ function createRoadTexture(isStone) {
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
   return tex;
+}
+
+function createRoundJunctionMaterial(isStone) {
+  const s = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = s; canvas.height = s;
+  const ctx = canvas.getContext('2d');
+  const cx = s * 0.5, cy = s * 0.5;
+  let seed = isStone ? 5501 : 3307;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+  if (!isStone) {
+    // 360° soft organic dirt pad blending invisibly into intersecting dirt paths!
+    const g = ctx.createRadialGradient(cx, cy, s * 0.08, cx, cy, s * 0.47);
+    g.addColorStop(0.0, 'rgba(182, 148, 102, 0.96)');
+    g.addColorStop(0.55, 'rgba(174, 140, 94, 0.88)');
+    g.addColorStop(0.82, 'rgba(156, 124, 82, 0.42)');
+    g.addColorStop(1.0, 'rgba(156, 124, 82, 0.00)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 80; i++) {
+      const a = rnd() * Math.PI * 2;
+      const d = Math.pow(rnd(), 0.7) * s * 0.36;
+      ctx.fillStyle = rnd() < 0.5 ? 'rgba(132,100,62,0.18)' : 'rgba(212,180,128,0.18)';
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 2 + rnd() * 4, 0, Math.PI * 2); ctx.fill();
+    }
+  } else {
+    // Neat circular medieval cobblestone plaza connecting upgraded stone roads seamlessly over flags!
+    const g = ctx.createRadialGradient(cx, cy, s * 0.25, cx, cy, s * 0.48);
+    g.addColorStop(0.0, 'rgba(84, 80, 74, 0.98)');
+    g.addColorStop(0.76, 'rgba(84, 80, 74, 0.96)');
+    g.addColorStop(0.92, 'rgba(72, 78, 66, 0.55)');
+    g.addColorStop(1.0, 'rgba(72, 78, 66, 0.00)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, cy, s * 0.48, 0, Math.PI * 2); ctx.fill();
+
+    // Concentric rings of neat rounded flagstones
+    for (const [rad, cnt, sw, sh] of [[0, 1, 20, 20], [18, 7, 15, 13], [35, 12, 16, 14]]) {
+      for (let i = 0; i < cnt; i++) {
+        const a = (i / cnt) * Math.PI * 2 + (rad * 0.03);
+        const px = cx + Math.cos(a) * rad;
+        const py = cy + Math.sin(a) * rad;
+        const base = 132 + Math.floor(rnd() * 38);
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(a);
+        ctx.fillStyle = `rgb(${base + 4}, ${base + 2}, ${base - 2})`;
+        ctx.beginPath(); ctx.roundRect(-sw * 0.5, -sh * 0.5, sw, sh, 4); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return new THREE.MeshStandardMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+    roughness: isStone ? 0.86 : 0.96,
+    metalness: isStone ? 0.04 : 0.0,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: isStone ? -3 : -1,
+  });
 }
 
 function getDirtRoadMaterial() {
@@ -675,7 +700,7 @@ function getDirtRoadMaterial() {
       metalness: 0.0,
       side: THREE.DoubleSide,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
+      polygonOffsetFactor: -1,
     });
   }
   return dirtRoadMatCache;
@@ -691,26 +716,29 @@ function getStoneRoadMaterial() {
       metalness: 0.04,
       side: THREE.DoubleSide,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
+      polygonOffsetFactor: -3,
     });
   }
   return stoneRoadMatCache;
 }
 
-// Build smooth elevated 3D road ribbons draped tightly across terrain hills
+// Build smooth elevated 3D road ribbons draped tightly across terrain hills.
+// Dirt paths & building doorway stubs sit cleanly underneath (y=0.072);
+// upgraded cobblestone main roads flow continuously OVER flags (y=0.082)!
 export function buildRoadsMesh(state) {
   const group = new THREE.Group();
   const { map } = state;
   const dirtMat = getDirtRoadMaterial();
   const stoneMat = getStoneRoadMaterial();
+  if (!dirtPadMatCache) dirtPadMatCache = createRoundJunctionMaterial(false);
+  if (!stonePadMatCache) stonePadMatCache = createRoundJunctionMaterial(true);
 
-  const buildRibbon = (pts, mat, halfW) => {
+  const buildRibbon = (pts, mat, halfW, yOff) => {
     if (pts.length < 2) return;
     const positions = [];
     const uvs = [];
     const indices = [];
     const subPts = [];
-    // Subdivide each segment smoothly so ribbons hug hill curvature cleanly
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1];
       const steps = 4;
@@ -725,11 +753,11 @@ export function buildRoadsMesh(state) {
     let accLen = 0;
     let prevPt = null;
     for (let i = 0; i < subPts.length; i++) {
-      const cur = gridTo3D(map, subPts[i].gx, subPts[i].gy, 0.076);
+      const cur = gridTo3D(map, subPts[i].gx, subPts[i].gy, yOff);
       if (prevPt) accLen += Math.hypot(cur.x - prevPt.x, cur.y - prevPt.y, cur.z - prevPt.z);
       prevPt = cur;
-      const prev = i > 0 ? gridTo3D(map, subPts[i - 1].gx, subPts[i - 1].gy, 0.076) : cur;
-      const next = i < subPts.length - 1 ? gridTo3D(map, subPts[i + 1].gx, subPts[i + 1].gy, 0.076) : cur;
+      const prev = i > 0 ? gridTo3D(map, subPts[i - 1].gx, subPts[i - 1].gy, yOff) : cur;
+      const next = i < subPts.length - 1 ? gridTo3D(map, subPts[i + 1].gx, subPts[i + 1].gy, yOff) : cur;
       let tx = next.x - prev.x;
       let tz = next.z - prev.z;
       const len = Math.hypot(tx, tz) || 1;
@@ -752,49 +780,55 @@ export function buildRoadsMesh(state) {
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
+    mesh.renderOrder = yOff > 0.078 ? 2 : 1;
     group.add(mesh);
   };
 
-  for (const road of state.roads.values()) {
-    if (!road.path || road.path.length < 2) continue;
-    const isStone = !!road.isUpgraded;
-    buildRibbon(road.path, isStone ? stoneMat : dirtMat, isStone ? 0.34 : 0.31);
-  }
-
-  // Short doorway path stub from every building's front door directly to its SE flag
+  // Pass 1: Doorway stubs (ALWAYS clean natural dirt path, never awkward angled cobblestone!)
   for (const bld of state.buildings.values()) {
     const flag = state.flags.get(bld.flagId);
     if (!flag) continue;
-    let isStone = false;
-    if (flag.roads) {
-      for (const rId of flag.roads) {
-        const r = state.roads.get(rId);
-        if (r && r.isUpgraded) { isStone = true; break; }
-      }
-    }
     const stubStart = {
       x: bld.x + (flag.x - bld.x) * (bld.type === 'headquarters' ? 0.16 : 0.22),
       y: bld.y + (flag.y - bld.y) * (bld.type === 'headquarters' ? 0.16 : 0.22),
     };
-    buildRibbon([stubStart, { x: flag.x, y: flag.y }], isStone ? stoneMat : dirtMat, isStone ? 0.32 : 0.28);
+    buildRibbon([stubStart, { x: flag.x, y: flag.y }], dirtMat, 0.27, 0.071);
   }
 
-  // Soft textured road junction pad under every building/connected flag so stubs & roads blend seamlessly
-  const padGeo = new THREE.PlaneGeometry(0.76, 0.76);
-  padGeo.rotateX(-Math.PI / 2);
+  // Pass 2: Regular dirt roads (drawn under cobblestone main roads)
+  for (const road of state.roads.values()) {
+    if (!road.path || road.path.length < 2 || road.isUpgraded) continue;
+    buildRibbon(road.path, dirtMat, 0.30, 0.072);
+  }
+
+  // Pass 3: Upgraded cobblestone main roads (drawn cleanly over dirt stubs & side paths!)
+  for (const road of state.roads.values()) {
+    if (!road.path || road.path.length < 2 || !road.isUpgraded) continue;
+    buildRibbon(road.path, stoneMat, 0.33, 0.082);
+  }
+
+  // Pass 4: Seamless 360° radial junction pads under connected flags
+  const dirtPadGeo = new THREE.PlaneGeometry(0.72, 0.72);
+  dirtPadGeo.rotateX(-Math.PI / 2);
+  const stonePadGeo = new THREE.PlaneGeometry(0.78, 0.78);
+  stonePadGeo.rotateX(-Math.PI / 2);
+
   for (const flag of state.flags.values()) {
     if (!flag.buildingId && (!flag.roads || flag.roads.size === 0)) continue;
-    let isStone = false;
+    let stoneCount = 0;
     if (flag.roads) {
       for (const rId of flag.roads) {
         const r = state.roads.get(rId);
-        if (r && r.isUpgraded) { isStone = true; break; }
+        if (r && r.isUpgraded) stoneCount++;
       }
     }
-    const pad = new THREE.Mesh(padGeo, isStone ? stoneMat : dirtMat);
-    const fp = gridTo3D(map, flag.x, flag.y, 0.072);
+    // Use round cobblestone plaza only when flag lies on a stone road; otherwise soft organic dirt circle!
+    const useStone = stoneCount >= 1;
+    const pad = new THREE.Mesh(useStone ? stonePadGeo : dirtPadGeo, useStone ? stonePadMatCache : dirtPadMatCache);
+    const fp = gridTo3D(map, flag.x, flag.y, useStone ? 0.083 : 0.073);
     pad.position.set(fp.x, fp.y, fp.z);
     pad.receiveShadow = true;
+    pad.renderOrder = useStone ? 3 : 1;
     group.add(pad);
   }
 

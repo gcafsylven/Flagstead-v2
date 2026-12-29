@@ -259,7 +259,9 @@ export function removeRoadInternal(state, roadId, rerouteGoods = true) {
       const s = state.settlers.get(sid);
       if (s) {
         if (s.carrying) dropGoodAtNearestFlag(state, s.carrying, s.x, s.y, s.faction);
+        if (s.carryingExtra) dropGoodAtNearestFlag(state, s.carryingExtra, s.x, s.y, s.faction);
         s.carrying = null;
+        s.carryingExtra = null;
         s.roadId = null;
         s.state = 'returning_home';
         sendSettlerHome(state, s);
@@ -584,7 +586,7 @@ export function demolishBuilding(state, buildingId, faction, force = false) {
   const def = BUILDING_DEFS[bld.type];
   const idx = state.map.idx(bld.x, bld.y);
 
-  // Release builder, worker, house residents/children, and school students safely!
+  // Release builder, worker, house residents/children, and school students safely so they walk home!
   const releaseIds = [bld.builderId, bld.workerId];
   if (bld.residents) {
     if (bld.residents.maleId) releaseIds.push(bld.residents.maleId);
@@ -603,28 +605,40 @@ export function demolishBuilding(state, buildingId, faction, force = false) {
         if (sid === bld.workerId && ROLE_TOOL_MAP[s.role]) {
           s.returnTool = true;
         }
+        if (s.state === 'inside_building' || s.state === 'child_studying') {
+          s.x = bld.x;
+          s.y = bld.y;
+          s.exitDelay = 0;
+        }
         s.homeBuildingId = null;
         s.targetBuildingId = null;
         s.schoolBuildingId = null;
-        sendSettlerHome(state, s);
+        sendSettlerHome(state, s, bld.flagId);
       }
     }
   }
 
-  // Return garrisoned soldiers to HQ if friendly demolish
+  // March garrisoned soldiers physically back home to HQ instead of teleporting!
   if (!force && bld.soldiers.length > 0) {
     const hq = findHQ(state, bld.faction);
     if (hq && hq.id !== bld.id) {
-      for (const sol of bld.soldiers) {
-        hq.soldiers.push(sol);
-      }
+      bld.soldiers.forEach((sol, k) => {
+        const departing = spawnSettler(state, 'soldier', bld.faction, bld.x, bld.y, {
+          rank: sol.rank,
+          hp: sol.hp,
+          maxHp: sol.maxHp,
+          exitDelay: k * 0.35,
+        });
+        sendSettlerHome(state, departing, bld.flagId);
+      });
+      bld.soldiers = [];
     }
   }
 
   state.buildingAt.delete(idx);
   state.buildings.delete(buildingId);
 
-  // Detach or remove its entrance flag
+  // Detach or remove its entrance flag (AFTER departing occupants have routed along roads!)
   const flag = state.flags.get(bld.flagId);
   if (flag) {
     flag.buildingId = null;
@@ -637,7 +651,7 @@ export function demolishBuilding(state, buildingId, faction, force = false) {
     }
   }
 
-  addEffect(state, 'smoke', bld.x, bld.y, { duration: 1.4, count: 6 });
+  addEffect(state, 'demolish_fire', bld.x, bld.y, { duration: 4.2, buildingType: bld.type, size: def.size });
 
   if (def.isMilitary) {
     state.bordersDirty = true;

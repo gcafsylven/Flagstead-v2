@@ -593,6 +593,19 @@ export function createMap(scenario) {
     return false;
   };
 
+  // Palms only grow on pure sandy beaches — never on grass-blended patches or interior desert dunes!
+  const isTrueBeachSand = (x, y) => {
+    const i = idx(x, y);
+    if (terrain[i] !== TERRAIN.SAND || isTooCloseToWaterForTree(x, y)) return false;
+    for (const nb of getNeighbors(x, y, width, height)) {
+      const nt = terrain[idx(nb.x, nb.y)];
+      if (nt === TERRAIN.GRASS || nt === TERRAIN.MEADOW || nt === TERRAIN.HIGHLAND || nt === TERRAIN.DRYLAND || nt === TERRAIN.MOUNTAIN) {
+        return false;
+      }
+    }
+    return true;
+  };
+
   // Place varied biome-specific forests (6 tree species!), granite boulders, AND rich natural scenic details
   // (animal bones, mushrooms, wildflowers, swamp reeds, cacti, fallen mossy logs, weathered stones)!
   for (let y = 3; y < height - 3; y++) {
@@ -640,10 +653,7 @@ export function createMap(scenario) {
       const isOpenRockClearing = stoneVal > 0.75 && forestVal < 0.49;
 
       if (t === TERRAIN.DESERT) {
-        if (!isOpenRockClearing && forestVal > 0.67 && r < 0.35) {
-          objectType[i] = OBJECT_TYPE.TREE_PALM;
-          objectStage[i] = 3;
-        } else if (r < 0.058) {
+        if (r < 0.058) {
           objectType[i] = OBJECT_TYPE.BONES;
           objectStage[i] = 1 + (i % 2);
         } else if (r < 0.12) {
@@ -660,7 +670,7 @@ export function createMap(scenario) {
       }
 
       if (t === TERRAIN.SAND) {
-        if (r < 0.075 && climate !== 'nordic' && !isTooCloseToWaterForTree(x, y)) {
+        if (r < 0.075 && climate !== 'nordic' && isTrueBeachSand(x, y)) {
           objectType[i] = OBJECT_TYPE.TREE_PALM;
           objectStage[i] = 3;
         } else if (r < 0.135) {
@@ -973,6 +983,11 @@ export function createMap(scenario) {
         continue;
       }
       if (isTree(objectType[i]) && isTooCloseToWaterForTree(x, y)) {
+        objectType[i] = OBJECT_TYPE.NONE;
+        objectStage[i] = 0;
+        continue;
+      }
+      if (objectType[i] === OBJECT_TYPE.TREE_PALM && !isTrueBeachSand(x, y)) {
         objectType[i] = OBJECT_TYPE.NONE;
         objectStage[i] = 0;
         continue;

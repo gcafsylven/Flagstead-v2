@@ -145,37 +145,37 @@ const SE_FACING = 0.54;
 const TRIPO_SE_ROT = -Math.PI / 2 + SE_FACING;
 
 export const BUILDING_MODEL_SPECS = {
-  headquarters:   { height: 4.55, rotY: SE_FACING, backOffset: 0.95, sideOffset: -0.35 },
-  woodcutter:     { height: 2.35, rotY: TRIPO_SE_ROT },
-  forester:       { height: 2.35, rotY: TRIPO_SE_ROT },
-  quarry:         { height: 2.15, rotY: TRIPO_SE_ROT },
-  well:           { height: 1.85, rotY: TRIPO_SE_ROT },
-  fishery:        { height: 2.25, rotY: TRIPO_SE_ROT },
-  hunter:         { height: 2.25, rotY: TRIPO_SE_ROT },
-  barbecue:       { height: 2.45, rotY: TRIPO_SE_ROT },
-  barracks:       { height: 2.65, rotY: TRIPO_SE_ROT },
-  house:          { height: 2.25, rotY: TRIPO_SE_ROT },
-  storehouse:     { height: 3.10, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
-  sawmill:        { height: 2.75, rotY: TRIPO_SE_ROT },
-  mill:           { height: 3.70, rotY: TRIPO_SE_ROT },
-  bakery:         { height: 2.70, rotY: TRIPO_SE_ROT },
-  brewery:        { height: 2.75, rotY: TRIPO_SE_ROT },
-  slaughterhouse: { height: 2.65, rotY: TRIPO_SE_ROT },
-  smelter:        { height: 2.85, rotY: TRIPO_SE_ROT },
-  armory:         { height: 2.75, rotY: TRIPO_SE_ROT },
-  metalworks:     { height: 2.70, rotY: TRIPO_SE_ROT },
-  mint:           { height: 2.85, rotY: TRIPO_SE_ROT },
-  school:         { height: 2.95, rotY: TRIPO_SE_ROT },
-  guardhouse:     { height: 2.95, rotY: TRIPO_SE_ROT },
-  watchtower:     { height: 3.75, rotY: TRIPO_SE_ROT },
-  farm:           { height: 3.45, rotY: TRIPO_SE_ROT, backOffset: 0.40 },
-  pigfarm:        { height: 3.15, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
-  donkeyfarm:     { height: 3.15, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
-  fortress:       { height: 4.05, rotY: TRIPO_SE_ROT, backOffset: 0.45 },
-  coal_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },
-  iron_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },
-  gold_mine:      { height: 2.30, rotY: TRIPO_SE_ROT },
-  granite_mine:   { height: 2.30, rotY: TRIPO_SE_ROT },
+  headquarters:   { height: 5.15, rotY: SE_FACING, backOffset: 0.95, sideOffset: -0.35 },
+  woodcutter:     { height: 2.75, rotY: TRIPO_SE_ROT },
+  forester:       { height: 2.75, rotY: TRIPO_SE_ROT },
+  quarry:         { height: 2.52, rotY: TRIPO_SE_ROT },
+  well:           { height: 2.55, rotY: TRIPO_SE_ROT },
+  fishery:        { height: 2.65, rotY: TRIPO_SE_ROT },
+  hunter:         { height: 2.65, rotY: TRIPO_SE_ROT },
+  barbecue:       { height: 2.85, rotY: TRIPO_SE_ROT },
+  barracks:       { height: 3.10, rotY: TRIPO_SE_ROT },
+  house:          { height: 2.65, rotY: TRIPO_SE_ROT },
+  storehouse:     { height: 3.60, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
+  sawmill:        { height: 3.20, rotY: TRIPO_SE_ROT },
+  mill:           { height: 4.30, rotY: TRIPO_SE_ROT },
+  bakery:         { height: 3.15, rotY: TRIPO_SE_ROT },
+  brewery:        { height: 3.20, rotY: TRIPO_SE_ROT },
+  slaughterhouse: { height: 3.10, rotY: TRIPO_SE_ROT },
+  smelter:        { height: 3.35, rotY: TRIPO_SE_ROT },
+  armory:         { height: 3.20, rotY: TRIPO_SE_ROT },
+  metalworks:     { height: 3.15, rotY: TRIPO_SE_ROT },
+  mint:           { height: 3.35, rotY: TRIPO_SE_ROT },
+  school:         { height: 3.45, rotY: TRIPO_SE_ROT },
+  guardhouse:     { height: 3.45, rotY: TRIPO_SE_ROT },
+  watchtower:     { height: 4.35, rotY: TRIPO_SE_ROT },
+  farm:           { height: 3.95, rotY: TRIPO_SE_ROT, backOffset: 0.40 },
+  pigfarm:        { height: 3.65, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
+  donkeyfarm:     { height: 3.65, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
+  fortress:       { height: 4.65, rotY: TRIPO_SE_ROT, backOffset: 0.45 },
+  coal_mine:      { height: 2.65, rotY: TRIPO_SE_ROT },
+  iron_mine:      { height: 2.65, rotY: TRIPO_SE_ROT },
+  gold_mine:      { height: 2.65, rotY: TRIPO_SE_ROT },
+  granite_mine:   { height: 2.65, rotY: TRIPO_SE_ROT },
 };
 
 // Pre-wired Tripo/Blender tree GLB specs — automatically replaces procedural trees once placed in assets/models/
@@ -235,14 +235,18 @@ function patchTreeMaterialWind(mat, minY = 0, maxY = 1) {
           float tPhase = modelMatrix[3].x * 0.73 + modelMatrix[3].z * 0.57;
         #endif
         float hNorm = clamp((position.y - uTreeMinY) / uTreeSpan, 0.0, 1.0);
-        float hMask = smoothstep(0.16, 0.95, hNorm);
-        float gustX = (sin(uTreeWindTime * 1.35 + tPhase) * 0.024 + sin(uTreeWindTime * 2.85 + tPhase * 1.7 + position.x * 3.1) * 0.008) * uTreeSpan * hMask;
-        float gustZ = (sin(uTreeWindTime * 1.05 + tPhase * 1.3 + position.z * 2.8) * 0.016) * uTreeSpan * hMask;
-        transformed.x += gustX;
-        transformed.z += gustZ;`
+        // Ultra-subtle coherent canopy breeze anchored at trunk base (ZERO breathing/bloating blob!)
+        float hMask = smoothstep(0.20, 1.0, hNorm);
+        float sway = hMask * hMask;
+        float bendX = (sin(uTreeWindTime * 0.92 + tPhase) * 0.011 + sin(uTreeWindTime * 1.65 + tPhase * 1.4) * 0.003) * uTreeSpan * sway;
+        float bendZ = (sin(uTreeWindTime * 0.78 + tPhase * 1.2) * 0.007) * uTreeSpan * sway;
+        float tipDist = smoothstep(0.16, 0.44, length(position.xz) / uTreeSpan);
+        float flutter = sin(uTreeWindTime * 2.15 + tPhase * 1.9) * 0.0024 * uTreeSpan * hMask * tipDist;
+        transformed.x += bendX + flutter;
+        transformed.z += bendZ + flutter * 0.6;`
       );
   };
-  wm.customProgramCacheKey = () => `flagstead-tree-breeze-v2-${Math.round(minY * 10)}-${Math.round(span * 10)}`;
+  wm.customProgramCacheKey = () => `flagstead-tree-breeze-v3-${Math.round(minY * 10)}-${Math.round(span * 10)}`;
   let cmap = windMatPatched.get(mat);
   if (!cmap) { cmap = new Map(); windMatPatched.set(mat, cmap); }
   cmap.set(key, wm);
@@ -300,22 +304,22 @@ export function hasLoadedSkinnedGlb(key) {
   return !!skinnedGlbCache.get(key);
 }
 
-// All 14 Blender-authored rigged & animated animals!
+// All 14 Blender-authored rigged & animated animals (proportioned slightly smaller to match villagers!)
 export const ANIMAL_MODEL_SPECS = {
-  deer:      { height: 1.18, stride: 1.05 },
-  donkey:    { height: 1.04, stride: 1.00 },
-  boar:      { height: 0.62, stride: 0.72 },
-  sheep:     { height: 0.72, stride: 0.68 },
-  fox:       { height: 0.52, stride: 0.72 },
-  pig:       { height: 0.56, stride: 0.65 },
-  swan:      { height: 0.68, stride: 0.80 },
-  duck:      { height: 0.42, stride: 0.60 },
-  rabbit:    { height: 0.38, stride: 0.65 },
-  frog:      { height: 0.28, stride: 0.55 },
-  eagle:     { height: 0.72, stride: 1.00, scaleByMax: true },
-  seagull:   { height: 0.44, stride: 1.00, scaleByMax: true },
-  bird:      { height: 0.28, stride: 1.00, scaleByMax: true },
-  butterfly: { height: 0.16, stride: 1.00, scaleByMax: true },
+  deer:      { height: 0.98, stride: 0.90 },
+  donkey:    { height: 0.86, stride: 0.88 },
+  boar:      { height: 0.54, stride: 0.64 },
+  sheep:     { height: 0.62, stride: 0.62 },
+  fox:       { height: 0.45, stride: 0.65 },
+  pig:       { height: 0.48, stride: 0.58 },
+  swan:      { height: 0.60, stride: 0.72 },
+  duck:      { height: 0.36, stride: 0.54 },
+  rabbit:    { height: 0.32, stride: 0.58 },
+  frog:      { height: 0.24, stride: 0.50 },
+  eagle:     { height: 0.66, stride: 1.00, scaleByMax: true },
+  seagull:   { height: 0.40, stride: 1.00, scaleByMax: true },
+  bird:      { height: 0.25, stride: 1.00, scaleByMax: true },
+  butterfly: { height: 0.14, stride: 1.00, scaleByMax: true },
 };
 
 export async function preloadAnimalGlbs() {
@@ -357,6 +361,62 @@ export function hasLoadedAnimalGlb(kind) {
 
 const BUTTERFLY_PALETTES = ['#f7ad28', '#52b8f5', '#f26a7a'];
 
+// Cached procedural fur, curly wool & feather bump/detail textures so animals read rich up close!
+const animalCoatCache = new Map();
+function getAnimalCoatTexture(style) {
+  if (animalCoatCache.has(style)) return animalCoatCache.get(style);
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s; c.height = s;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = style === 'wool' ? '#e8e4dc' : '#dedbd5';
+  ctx.fillRect(0, 0, s, s);
+  let seed = style === 'wool' ? 401 : style === 'feather' ? 809 : 211;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  if (style === 'wool') {
+    for (let i = 0; i < 260; i++) {
+      const x = rnd() * s, y = rnd() * s, r = 3 + rnd() * 5;
+      ctx.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.45)' : 'rgba(175,168,155,0.35)';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (style === 'feather') {
+    for (let i = 0; i < 320; i++) {
+      const x = rnd() * s, y = rnd() * s;
+      ctx.strokeStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.35)' : 'rgba(140,138,132,0.30)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rnd() - 0.5) * 4, y + 6 + rnd() * 8); ctx.stroke();
+    }
+  } else {
+    // Soft directional fur strokes
+    for (let i = 0; i < 650; i++) {
+      const x = rnd() * s, y = rnd() * s;
+      ctx.strokeStyle = rnd() < 0.5 ? 'rgba(255,250,242,0.28)' : 'rgba(115,96,78,0.26)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rnd() - 0.5) * 2.5, y + 4 + rnd() * 7); ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  animalCoatCache.set(style, tex);
+  return tex;
+}
+const animalMatCache = new Map();
+function getTexturedAnimalMaterial(baseMat, style) {
+  const key = `${baseMat.uuid}:${style}`;
+  if (animalMatCache.has(key)) return animalMatCache.get(key);
+  const m = baseMat.clone();
+  const tex = getAnimalCoatTexture(style);
+  if (!m.map) m.map = tex;
+  m.bumpMap = tex;
+  m.bumpScale = style === 'wool' ? 0.045 : 0.025;
+  m.roughness = Math.max(m.roughness ?? 0.82, style === 'wool' ? 0.94 : 0.86);
+  animalMatCache.set(key, m);
+  return m;
+}
+
 export function createAnimalMesh3D(animal) {
   const rec = animalGlbCache.get(animal.kind);
   if (!rec) return null;
@@ -366,6 +426,10 @@ export function createAnimalMesh3D(animal) {
   cloned.position.y = rec.yOff;
   wrap.add(cloned);
 
+  const coatStyle = animal.kind === 'sheep' ? 'wool'
+    : (animal.kind === 'duck' || animal.kind === 'swan' || animal.kind === 'bird' || animal.kind === 'seagull' || animal.kind === 'eagle') ? 'feather'
+      : (animal.kind === 'frog' || animal.kind === 'butterfly') ? null : 'fur';
+
   cloned.traverse((obj) => {
     if (obj.name === 'Acc_Antlers') {
       obj.visible = !!animal.isStag;
@@ -374,19 +438,22 @@ export function createAnimalMesh3D(animal) {
       obj.castShadow = animal.kind !== 'butterfly';
       obj.receiveShadow = true;
       obj.frustumCulled = false;
-      if (animal.kind === 'butterfly') {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        let changed = false;
-        const col = BUTTERFLY_PALETTES[(animal.colorVariant || 0) % BUTTERFLY_PALETTES.length];
-        const next = mats.map((m) => {
-          if (m && m.name === 'MAT_Wing') {
-            changed = true;
-            return getTintedTunicMaterial(m, col);
-          }
-          return m;
-        });
-        if (changed) obj.material = Array.isArray(obj.material) ? next : next[0];
-      }
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      let changed = false;
+      const next = mats.map((m) => {
+        if (!m) return m;
+        if (animal.kind === 'butterfly' && m.name === 'MAT_Wing') {
+          changed = true;
+          const col = BUTTERFLY_PALETTES[(animal.colorVariant || 0) % BUTTERFLY_PALETTES.length];
+          return getTintedTunicMaterial(m, col);
+        }
+        if (coatStyle && !/Eye|Beak|Hoof|Horn|Antler/i.test(m.name || '')) {
+          changed = true;
+          return getTexturedAnimalMaterial(m, coatStyle);
+        }
+        return m;
+      });
+      if (changed) obj.material = Array.isArray(obj.material) ? next : next[0];
     }
   });
 
@@ -711,6 +778,13 @@ export function createBuildingMesh3D(type, state = 'active', progress = 1) {
     if (sails) {
       glb.userData.sails = sails;
       glb.userData.sailsAxis = 'x';
+    }
+    const crank = glb.getObjectByName('WellCrank');
+    const bucket = glb.getObjectByName('WellBucket');
+    if (crank) glb.userData.wellCrank = crank;
+    if (bucket) {
+      glb.userData.wellBucket = bucket;
+      glb.userData.wellBucketBaseY = bucket.position.y;
     }
     attachBuildingProps(glb, type);
     return glb;
@@ -1167,14 +1241,18 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     group.add(tInst, fInst);
   }
 
-  // Sculpted multi-mound woodland bushes
+  // Sculpted multi-mound woodland bushes with rich leafy foliage CanvasTexture (NO flat single-color blobs!)
   const bushGeo = new THREE.DodecahedronGeometry(0.36, 1);
+  const foliageTexGreen = createFoliageTexture('#386122', '#528032', '#709e44');
+  const foliageTexAut = createFoliageTexture('#823d16', '#b35c20', '#d68232');
+  const bushMatGreen = new THREE.MeshStandardMaterial({ map: foliageTexGreen, bumpMap: foliageTexGreen, bumpScale: 0.04, roughness: 0.90 });
+  const bushMatAut = new THREE.MeshStandardMaterial({ map: foliageTexAut, bumpMap: foliageTexAut, bumpScale: 0.04, roughness: 0.90 });
   const addBushes = (items, mat, withBerries = false) => {
     if (!items.length) return;
     const n = items.length;
     const b1 = new THREE.InstancedMesh(bushGeo, mat, n);
     const b2 = new THREE.InstancedMesh(bushGeo, mat, n);
-    const b3 = withBerries ? new THREE.InstancedMesh(new THREE.SphereGeometry(0.065, 6, 6), MATS.berryRed, n * 3) : null;
+    const b3 = withBerries ? new THREE.InstancedMesh(new THREE.SphereGeometry(0.052, 6, 6), MATS.berryRed, n * 4) : null;
     items.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       const s = it.scaleVar * 0.92;
@@ -1190,12 +1268,12 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
       b2.setMatrixAt(idx, dummy.matrix);
 
       if (b3) {
-        const offs = [[-0.18, 0.34, 0.18], [0.12, 0.38, 0.10], [0.28, 0.28, 0.22]];
+        const offs = [[-0.20, 0.34, 0.16], [0.10, 0.39, 0.12], [0.26, 0.29, 0.24], [-0.04, 0.30, -0.18]];
         offs.forEach(([ox, oy, oz], k) => {
           dummy.position.set(p.x + it.jx + ox * s, p.y + oy * s, p.z + it.jz + oz * s);
           dummy.scale.setScalar(1);
           dummy.updateMatrix();
-          b3.setMatrixAt(idx * 3 + k, dummy.matrix);
+          b3.setMatrixAt(idx * 4 + k, dummy.matrix);
         });
       }
     });
@@ -1203,97 +1281,139 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     b2.castShadow = true; b2.receiveShadow = true; group.add(b2);
     if (b3) group.add(b3);
   };
-  addBushes(buckets.bush, MATS.bushGreen, false);
-  addBushes(buckets.bushAut, MATS.bushAutumn, false);
-  addBushes(buckets.berries, MATS.bushGreen, true);
+  addBushes(buckets.bush, bushMatGreen, false);
+  addBushes(buckets.bushAut, bushMatAut, false);
+  addBushes(buckets.berries, bushMatGreen, true);
 
-  // Clustered faceted 3D Granite Quarry Outcrops (scaled directly by remaining stage 1..6!)
+  // Gorgeous Textured Craggy Multi-Peak Granite Quarry Outcrops using HD rock_tex.png + flatShading + mulch collar!
   if (buckets.granite.length > 0) {
+    const createCraggyRockGeo = (radius, heightMul, seed) => {
+      const geo = new THREE.DodecahedronGeometry(radius, 1);
+      const pos = geo.attributes.position;
+      for (let vi = 0; vi < pos.count; vi++) {
+        let vx = pos.getX(vi), vy = pos.getY(vi), vz = pos.getZ(vi);
+        const h = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + seed * 19.1) * 43758.5453;
+        const n = 0.80 + (h - Math.floor(h)) * 0.42;
+        const baseSpread = vy < 0 ? 1.20 : Math.max(0.55, 1.0 - (vy / radius) * 0.36);
+        vx *= n * baseSpread;
+        vz *= n * baseSpread;
+        vy *= heightMul * (vy < 0 ? 0.52 : n);
+        pos.setXYZ(vi, vx, vy, vz);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    };
     const n = buckets.granite.length;
-    const peakGeo = new THREE.DodecahedronGeometry(0.82, 0);
-    peakGeo.scale(1.0, 1.38, 0.92);
-    const sideGeo = new THREE.DodecahedronGeometry(0.56, 0);
-    sideGeo.scale(1.05, 0.95, 1.0);
-    const m1 = new THREE.InstancedMesh(peakGeo, MATS.granite, n);
-    const m2 = new THREE.InstancedMesh(sideGeo, MATS.graniteDark, n);
+    const rockTex = new THREE.TextureLoader().load(new URL(`../assets/textures/terrain/rock_tex.png?v=${ASSET_VERSION}`, import.meta.url).href);
+    rockTex.colorSpace = THREE.SRGBColorSpace;
+    rockTex.wrapS = THREE.RepeatWrapping; rockTex.wrapT = THREE.RepeatWrapping;
+    rockTex.repeat.set(2.2, 2.2);
+    const texGranite = new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.09, color: '#ced3da', roughness: 0.90, metalness: 0.04, flatShading: true });
+    const texGraniteDark = new THREE.MeshStandardMaterial({ map: rockTex, bumpMap: rockTex, bumpScale: 0.09, color: '#9aa2ab', roughness: 0.92, metalness: 0.04, flatShading: true });
+    const peakGeo = createCraggyRockGeo(0.86, 1.48, 1);
+    const sideGeo = createCraggyRockGeo(0.60, 1.05, 2);
+    const chipGeo = createCraggyRockGeo(0.40, 0.72, 3);
+    const m1 = new THREE.InstancedMesh(peakGeo, texGranite, n);
+    const m2 = new THREE.InstancedMesh(sideGeo, texGraniteDark, n);
+    const m3 = new THREE.InstancedMesh(chipGeo, texGraniteDark, n);
+    const skirtInst = new THREE.InstancedMesh(treeMulchGeo, getTreeMulchMaterial(), n);
     buckets.granite.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       const stScale = 0.36 + (Math.max(1, it.stage) / 6) * 0.78;
-      dummy.position.set(p.x, p.y + 0.38 * stScale, p.z);
-      dummy.rotation.set(0.08, it.rot, -0.05);
+      dummy.position.set(p.x, p.y + 0.04, p.z);
+      dummy.rotation.set(0, it.rot, 0);
+      dummy.scale.set(1.18 * stScale * it.scaleVar, 1, 1.08 * stScale * it.scaleVar);
+      dummy.updateMatrix();
+      skirtInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(p.x, p.y + 0.14 * stScale, p.z);
+      dummy.rotation.set(0.05, it.rot, -0.04);
       dummy.scale.setScalar(stScale * it.scaleVar);
       dummy.updateMatrix();
       m1.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x + 0.44 * stScale, p.y + 0.22 * stScale, p.z + 0.28 * stScale);
-      dummy.rotation.set(-0.1, it.rot + 1.2, 0.12);
+      dummy.position.set(p.x + 0.48 * stScale, p.y + 0.08 * stScale, p.z + 0.28 * stScale);
+      dummy.rotation.set(-0.08, it.rot + 1.2, 0.10);
       dummy.scale.setScalar(stScale * 0.92);
       dummy.updateMatrix();
       m2.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(p.x - 0.38 * stScale, p.y + 0.05 * stScale, p.z + 0.36 * stScale);
+      dummy.rotation.set(0.14, it.rot + 2.4, -0.10);
+      dummy.scale.setScalar(stScale * 0.85);
+      dummy.updateMatrix();
+      m3.setMatrixAt(idx, dummy.matrix);
     });
+    group.add(skirtInst);
     m1.castShadow = true; m1.receiveShadow = true; group.add(m1);
     m2.castShadow = true; m2.receiveShadow = true; group.add(m2);
+    m3.castShadow = true; m3.receiveShadow = true; group.add(m3);
   }
 
-  // Low ground micro-details: grass tufts, wildflowers, ferns, mushrooms, pebbles, fallen logs & reeds
+  // Richly textured ground micro-details (NO single-color blobs or floating marbles!)
   if (buckets.tufts?.length) {
-    const tGeo = new THREE.ConeGeometry(0.11, 0.22, 4);
-    tGeo.translate(0, 0.10, 0);
-    const tMat = new THREE.MeshStandardMaterial({ color: '#588232', roughness: 0.92 });
-    const tInst = new THREE.InstancedMesh(tGeo, tMat, buckets.tufts.length);
+    const tGeo = new THREE.PlaneGeometry(0.32, 0.28);
+    tGeo.translate(0, 0.13, 0);
+    const tTex = createGroundCardTexture('tuft');
+    const tMat = new THREE.MeshStandardMaterial({ map: tTex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.92 });
+    const tInst1 = new THREE.InstancedMesh(tGeo, tMat, buckets.tufts.length);
+    const tInst2 = new THREE.InstancedMesh(tGeo, tMat, buckets.tufts.length);
     buckets.tufts.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       dummy.position.set(p.x + it.jx, p.y - 0.01, p.z + it.jz);
-      dummy.rotation.set(0.06, it.rot, -0.04);
-      dummy.scale.set(it.scaleVar, it.scaleVar * 0.9, it.scaleVar);
+      dummy.rotation.set(0, it.rot, 0);
+      dummy.scale.setScalar(it.scaleVar);
       dummy.updateMatrix();
-      tInst.setMatrixAt(idx, dummy.matrix);
+      tInst1.setMatrixAt(idx, dummy.matrix);
+      dummy.rotation.set(0, it.rot + Math.PI * 0.5, 0);
+      dummy.updateMatrix();
+      tInst2.setMatrixAt(idx, dummy.matrix);
     });
-    group.add(tInst);
+    group.add(tInst1, tInst2);
   }
   if (buckets.flowers?.length) {
-    const flGeo = new THREE.SphereGeometry(0.072, 6, 5);
-    const flMats = [
-      new THREE.MeshStandardMaterial({ color: '#f5d442', roughness: 0.75 }),
-      new THREE.MeshStandardMaterial({ color: '#f7f4e8', roughness: 0.75 }),
-      new THREE.MeshStandardMaterial({ color: '#78b0f0', roughness: 0.75 }),
-    ];
-    flMats.forEach((fm, mi) => {
-      const fInst = new THREE.InstancedMesh(flGeo, fm, buckets.flowers.length);
-      buckets.flowers.forEach((it, idx) => {
-        const p = gridTo3DFn(map, it.x, it.y);
-        const ang = it.rot + mi * 2.1;
-        dummy.position.set(p.x + it.jx + Math.cos(ang) * 0.18, p.y + 0.12, p.z + it.jz + Math.sin(ang) * 0.16);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 0.72, 1);
-        dummy.updateMatrix();
-        fInst.setMatrixAt(idx, dummy.matrix);
-      });
-      group.add(fInst);
+    const flGeo = new THREE.PlaneGeometry(0.42, 0.38);
+    flGeo.translate(0, 0.18, 0);
+    const flTex = createGroundCardTexture('flowers');
+    const flMat = new THREE.MeshStandardMaterial({ map: flTex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.85 });
+    const f1 = new THREE.InstancedMesh(flGeo, flMat, buckets.flowers.length);
+    const f2 = new THREE.InstancedMesh(flGeo, flMat, buckets.flowers.length);
+    buckets.flowers.forEach((it, idx) => {
+      const p = gridTo3DFn(map, it.x, it.y);
+      dummy.position.set(p.x + it.jx, p.y - 0.01, p.z + it.jz);
+      dummy.rotation.set(0, it.rot, 0);
+      dummy.scale.setScalar(0.92 + (it.h % 30) / 100);
+      dummy.updateMatrix();
+      f1.setMatrixAt(idx, dummy.matrix);
+      dummy.rotation.set(0, it.rot + Math.PI * 0.48, 0);
+      dummy.updateMatrix();
+      f2.setMatrixAt(idx, dummy.matrix);
     });
+    group.add(f1, f2);
   }
   if (buckets.ferns?.length) {
-    const fnGeo = new THREE.ConeGeometry(0.28, 0.22, 5);
-    fnGeo.translate(0, 0.10, 0);
-    const fnMat = new THREE.MeshStandardMaterial({ color: '#3f732c', roughness: 0.88 });
+    const fnGeo = new THREE.ConeGeometry(0.30, 0.24, 6);
+    fnGeo.translate(0, 0.11, 0);
+    const fnMat = new THREE.MeshStandardMaterial({ map: foliageTexGreen, bumpMap: foliageTexGreen, bumpScale: 0.03, color: '#8ab868', roughness: 0.88 });
     const fnInst = new THREE.InstancedMesh(fnGeo, fnMat, buckets.ferns.length);
     buckets.ferns.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       dummy.position.set(p.x + it.jx, p.y, p.z + it.jz);
       dummy.rotation.set(0, it.rot, 0);
-      dummy.scale.set(it.scaleVar, it.scaleVar * 0.85, it.scaleVar);
+      dummy.scale.set(it.scaleVar, it.scaleVar * 0.82, it.scaleVar);
       dummy.updateMatrix();
       fnInst.setMatrixAt(idx, dummy.matrix);
     });
     group.add(fnInst);
   }
   if (buckets.mushrooms?.length) {
-    const stGeo = new THREE.CylinderGeometry(0.032, 0.042, 0.14, 5);
+    const stGeo = new THREE.CylinderGeometry(0.032, 0.042, 0.14, 6);
     stGeo.translate(0, 0.07, 0);
-    const capGeo = new THREE.SphereGeometry(0.095, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    const capGeo = new THREE.SphereGeometry(0.098, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
     capGeo.translate(0, 0.13, 0);
+    const capMat = new THREE.MeshStandardMaterial({ map: createToadstoolTexture(), roughness: 0.72 });
     const stInst = new THREE.InstancedMesh(stGeo, MATS.plaster, buckets.mushrooms.length);
-    const capInst = new THREE.InstancedMesh(capGeo, new THREE.MeshStandardMaterial({ color: '#cc3e2e', roughness: 0.7 }), buckets.mushrooms.length);
+    const capInst = new THREE.InstancedMesh(capGeo, capMat, buckets.mushrooms.length);
     buckets.mushrooms.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       dummy.position.set(p.x + it.jx, p.y, p.z + it.jz);
@@ -1306,23 +1426,29 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     group.add(stInst, capInst);
   }
   if (buckets.pebbles?.length) {
-    const pbGeo = new THREE.DodecahedronGeometry(0.14, 0);
-    const pbInst = new THREE.InstancedMesh(pbGeo, MATS.granite, buckets.pebbles.length);
+    const pbTex = createBarkOrRockTexture('pebble');
+    const pbMat = new THREE.MeshStandardMaterial({ map: pbTex, bumpMap: pbTex, bumpScale: 0.04, roughness: 0.90 });
+    const pbGeo = new THREE.DodecahedronGeometry(0.14, 1);
+    const pbInst = new THREE.InstancedMesh(pbGeo, pbMat, buckets.pebbles.length);
     buckets.pebbles.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       dummy.position.set(p.x + it.jx, p.y + 0.04, p.z + it.jz);
       dummy.rotation.set(0.2, it.rot, 0.1);
-      dummy.scale.set(1.25 * it.scaleVar, 0.55 * it.scaleVar, 0.95 * it.scaleVar);
+      dummy.scale.set(1.25 * it.scaleVar, 0.52 * it.scaleVar, 0.95 * it.scaleVar);
       dummy.updateMatrix();
       pbInst.setMatrixAt(idx, dummy.matrix);
     });
     pbInst.receiveShadow = true;
     group.add(pbInst);
   }
+  const barkMat = (() => {
+    const bt = createBarkOrRockTexture('bark');
+    return new THREE.MeshStandardMaterial({ map: bt, bumpMap: bt, bumpScale: 0.05, roughness: 0.92 });
+  })();
   if (buckets.logs?.length) {
-    const lgGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.95, 6);
+    const lgGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.95, 7);
     lgGeo.rotateZ(Math.PI / 2);
-    const lgInst = new THREE.InstancedMesh(lgGeo, MATS.trunk, buckets.logs.length);
+    const lgInst = new THREE.InstancedMesh(lgGeo, barkMat, buckets.logs.length);
     buckets.logs.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       dummy.position.set(p.x + it.jx, p.y + 0.08, p.z + it.jz);
@@ -1337,7 +1463,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
   if (buckets.reeds?.length) {
     const rdGeo = new THREE.CylinderGeometry(0.025, 0.035, 0.72, 5);
     rdGeo.translate(0, 0.36, 0);
-    const rdInst = new THREE.InstancedMesh(rdGeo, MATS.oakFoliage, buckets.reeds.length);
+    const rdInst = new THREE.InstancedMesh(rdGeo, bushMatGreen, buckets.reeds.length);
     buckets.reeds.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       dummy.position.set(p.x + it.jx, p.y - 0.02, p.z + it.jz);
@@ -1349,11 +1475,11 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     group.add(rdInst);
   }
 
-  // Chopped tree stumps
+  // Chopped tree stumps (striated bark texture!)
   if (buckets.stump.length > 0) {
-    const sGeo = new THREE.CylinderGeometry(0.18, 0.24, 0.26, 7);
+    const sGeo = new THREE.CylinderGeometry(0.18, 0.24, 0.26, 8);
     sGeo.translate(0, 0.12, 0);
-    const sInst = new THREE.InstancedMesh(sGeo, MATS.trunk, buckets.stump.length);
+    const sInst = new THREE.InstancedMesh(sGeo, barkMat, buckets.stump.length);
     buckets.stump.forEach((it, idx) => {
       const p = gridTo3DFn(map, it.x, it.y);
       dummy.position.set(p.x, p.y - 0.02, p.z);
@@ -1794,15 +1920,17 @@ export function createSettlerMesh3D(s) {
     cargoHolder.scale.setScalar(1.0);
     anchorParent.add(cargoHolder);
 
-    let curGoodType = null;
-    function setCarriedGood(goodType) {
-      if (goodType === curGoodType) return;
-      curGoodType = goodType;
+    let curGood1 = null, curGood2 = null;
+    function setCarriedGoods(g1, g2 = null) {
+      if (g1 === curGood1 && g2 === curGood2) return;
+      curGood1 = g1; curGood2 = g2;
       while (cargoHolder.children.length > 0) cargoHolder.remove(cargoHolder.children[0]);
-      if (goodType) {
-        const gm = createGoodMesh3D(goodType);
-        gm.scale.setScalar(1.1);
-        cargoHolder.add(gm);
+      if (g1 && g2) {
+        const m1 = createGoodMesh3D(g1); m1.scale.setScalar(0.95); m1.position.set(-0.18, 0, 0);
+        const m2 = createGoodMesh3D(g2); m2.scale.setScalar(0.95); m2.position.set(0.18, 0, 0);
+        cargoHolder.add(m1, m2);
+      } else if (g1) {
+        const gm = createGoodMesh3D(g1); gm.scale.setScalar(1.08); cargoHolder.add(gm);
       }
     }
 
@@ -1821,7 +1949,7 @@ export function createSettlerMesh3D(s) {
     }
     setAnim('Idle', 1.0);
     mixer.update(0.016);
-    wrap.userData = { isRigged: true, isDonkey: true, mixer, actions, setAnim, setCarriedGood, prevX: null, prevZ: null, smoothYaw: null, role: 'donkey' };
+    wrap.userData = { isRigged: true, isDonkey: true, mixer, actions, setAnim, setCarriedGood: (g) => setCarriedGoods(g, null), setCarriedGoods, prevX: null, prevZ: null, smoothYaw: null, role: 'donkey' };
     return wrap;
   }
 
@@ -1830,15 +1958,17 @@ export function createSettlerMesh3D(s) {
     ? (s.faction === 1 ? '#c83030' : '#2b70d6')
     : (ROLE_COLORS[s.role] || (s.faction === 1 ? '#cc3535' : '#2d78e0'));
 
-  const rigged = skinnedGlbCache.get('villager');
+  const useFemale = !isSoldier && s.gender === 'female' && skinnedGlbCache.get('villager_female');
+  const rigged = useFemale ? skinnedGlbCache.get('villager_female') : skinnedGlbCache.get('villager');
   if (rigged) {
     const wrap = new THREE.Group();
     const cloned = SkeletonUtils.clone(rigged.root);
-    cloned.scale.setScalar(rigged.scale);
-    cloned.position.y = rigged.yOff;
+    const ageScale = s.role === 'child' ? 0.68 : 1.0;
+    cloned.scale.setScalar(rigged.scale * ageScale);
+    cloned.position.y = rigged.yOff * ageScale;
     wrap.add(cloned);
 
-    // Role -> hat/tool visibility mapping matching Blender Acc_* bone-parented props
+    // Role -> Blender-authored Acc_* hats & tools visibility (100% anatomically aligned on Hand.R!)
     const showSet = new Set();
     if (isSoldier) {
       showSet.add('Acc_Hat_Helmet');
@@ -1847,43 +1977,51 @@ export function createSettlerMesh3D(s) {
     } else if (s.role === 'woodcutter') {
       showSet.add('Acc_Hat_Forester');
       showSet.add('Acc_Tool_Axe');
-    } else if (s.role === 'forester' || s.role === 'hunter' || s.role === 'scout' || s.role === 'fisher') {
+    } else if (s.role === 'forester') {
       showSet.add('Acc_Hat_Forester');
+      showSet.add('Acc_Tool_Shovel');
+    } else if (s.role === 'fisher') {
+      showSet.add('Acc_Hat_Forester');
+      showSet.add('Acc_Tool_Rod');
+    } else if (s.role === 'hunter') {
+      showSet.add('Acc_Hat_Forester');
+      showSet.add('Acc_Tool_Bow');
+    } else if (s.role === 'scout') {
+      showSet.add('Acc_Hat_Forester');
+    } else if (s.role === 'carpenter') {
+      showSet.add('Acc_Hat_Builder');
+      showSet.add('Acc_Tool_Saw');
+    } else if (s.role === 'stonemason' || s.role === 'miner') {
+      showSet.add('Acc_Hat_Builder');
+      showSet.add('Acc_Tool_Pickaxe');
     } else if (s.role === 'builder' || s.role === 'smith' || s.role === 'toolsmith' || s.role === 'geologist') {
       showSet.add('Acc_Hat_Builder');
       showSet.add('Acc_Tool_Hammer');
-    } else if (s.role === 'carpenter' || s.role === 'stonemason' || s.role === 'miner' || s.role === 'smelter') {
+    } else if (s.role === 'smelter') {
       showSet.add('Acc_Hat_Builder');
     } else if (s.role === 'farmer') {
       showSet.add('Acc_Hat_Straw');
+      showSet.add('Acc_Tool_Scythe');
     } else if (s.role === 'baker' || s.role === 'miller') {
       showSet.add('Acc_Hat_Chef');
     }
 
     let cargoAnchor = null;
-    let handR = null;
-    let toolRefPos = null;
-    let toolRefQuat = null;
     const toolMeshes = [];
-    let fishingLine = null;
     cloned.traverse((obj) => {
-      if (obj.name === 'Hand.R') handR = obj;
-      if (obj.name === 'Acc_Tool_Axe') {
-        toolRefPos = obj.position.clone();
-        toolRefQuat = obj.quaternion.clone();
-      }
       if (obj.name && obj.name.startsWith('Acc_')) {
         if (obj.name === 'Acc_Cargo_Crate') {
           cargoAnchor = obj;
-          // Hide static crate mesh geometry permanently so only the ACTUAL carried 3D object shows!
           obj.visible = true;
           obj.traverse((ch) => {
             if (ch.isMesh) ch.visible = false;
           });
         } else {
-          const vis = showSet.has(obj.name);
+          // Handle Blender auto-suffix like Acc_Tool_Rod.001
+          const baseName = obj.name.replace(/\.\d+$/, '');
+          const vis = showSet.has(baseName);
           obj.visible = vis;
-          if (vis && obj.name.startsWith('Acc_Tool_')) toolMeshes.push(obj);
+          if (vis && baseName.startsWith('Acc_Tool_')) toolMeshes.push(obj);
         }
       }
       if (obj.isMesh && obj.visible) {
@@ -1905,19 +2043,24 @@ export function createSettlerMesh3D(s) {
       }
     });
 
-    // Attach crisp custom procedural 3D specialist tools directly onto Hand.R!
-    if (handR) {
-      const customTool = createRoleTool3D(s.role);
-      if (customTool) {
-        if (toolRefPos) customTool.group.position.copy(toolRefPos);
-        if (toolRefQuat) customTool.group.quaternion.copy(toolRefQuat);
-        handR.add(customTool.group);
-        toolMeshes.push(customTool.group);
-        if (customTool.fishingLine) {
-          fishingLine = customTool.fishingLine;
-          fishingLine.visible = false;
-        }
-      }
+    // Dedicated gravity-aligned fishing line + red bobber floating cleanly in front of the fisher!
+    let fishingLine = null;
+    if (s.role === 'fisher') {
+      fishingLine = new THREE.Group();
+      fishingLine.position.set(0.18, 0.56, 0.96);
+      const line = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.005, 0.005, 0.58, 4),
+        new THREE.MeshBasicMaterial({ color: '#f2f7ff', transparent: true, opacity: 0.85 })
+      );
+      line.position.y = -0.29;
+      const bobber = new THREE.Mesh(
+        new THREE.SphereGeometry(0.036, 7, 5),
+        new THREE.MeshBasicMaterial({ color: '#e63c2e' })
+      );
+      bobber.position.y = -0.58;
+      fishingLine.add(line, bobber);
+      fishingLine.visible = false;
+      wrap.add(fishingLine);
     }
 
     function setToolVisible(vis) {
@@ -2040,81 +2183,109 @@ export function createSettlerMesh3D(s) {
   return g;
 }
 
-function createRoleTool3D(role) {
-  const g = new THREE.Group();
-  let fishingLine = null;
-  if (role === 'fisher') {
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.018, 1.05, 5), MATS.timberLight);
-    rod.position.y = 0.48;
-    g.add(rod);
-    // Fishing line + red/white bobber hanging straight down from rod tip!
-    fishingLine = new THREE.Group();
-    fishingLine.position.set(0, 1.00, 0);
-    const line = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.003, 0.003, 0.65, 4),
-      new THREE.MeshBasicMaterial({ color: '#eef4ff', transparent: true, opacity: 0.78 })
-    );
-    line.position.y = -0.32;
-    const bobber = new THREE.Mesh(
-      new THREE.SphereGeometry(0.032, 6, 5),
-      new THREE.MeshBasicMaterial({ color: '#e63c2e' })
-    );
-    bobber.position.y = -0.65;
-    fishingLine.add(line, bobber);
-    g.add(fishingLine);
-    return { group: g, fishingLine };
+function createFoliageTexture(darkHex, midHex, lightHex) {
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s; c.height = s;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = midHex;
+  ctx.fillRect(0, 0, s, s);
+  let seed = 1337;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 320; i++) {
+    const x = rnd() * s, y = rnd() * s;
+    const rx = 4 + rnd() * 7, ry = 3 + rnd() * 5;
+    ctx.fillStyle = rnd() < 0.35 ? darkHex : rnd() < 0.72 ? midHex : lightHex;
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
   }
-  if (role === 'forester') {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.56, 6), MATS.timberLight);
-    shaft.position.y = 0.24;
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.022), MATS.timber);
-    grip.position.y = -0.04;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.018), MATS.iron);
-    blade.position.y = 0.55;
-    g.add(shaft, grip, blade);
-    return { group: g, fishingLine: null };
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
+}
+
+function createGroundCardTexture(kind) {
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s; c.height = s;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, s, s);
+  let seed = kind === 'flowers' ? 6007 : 3191;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  // Lush green blades fanning up from base
+  for (let i = 0; i < 16; i++) {
+    const bx = 26 + rnd() * 76;
+    const tx = bx + (bx - 64) * 0.45 + (rnd() - 0.5) * 20;
+    const ty = kind === 'flowers' ? 28 + rnd() * 44 : 26 + rnd() * 56;
+    ctx.strokeStyle = rnd() < 0.5 ? '#487528' : '#659436';
+    ctx.lineWidth = 4 + rnd() * 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bx, 124);
+    ctx.quadraticCurveTo((bx + tx) * 0.5, ty + 28, tx, ty);
+    ctx.stroke();
+    if (kind === 'flowers' && i < 8) {
+      const petalCol = i % 3 === 0 ? '#f7dc52' : i % 3 === 1 ? '#fffaf0' : '#80b8f5';
+      ctx.fillStyle = petalCol;
+      for (let p = 0; p < 5; p++) {
+        const a = (p / 5) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(tx + Math.cos(a) * 5.5, ty + Math.sin(a) * 5.5, 4.4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#e89d24';
+      ctx.beginPath(); ctx.arc(tx, ty, 3.6, 0, Math.PI * 2); ctx.fill();
+    }
   }
-  if (role === 'carpenter') {
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.095, 0.028), MATS.timber);
-    handle.position.set(0, 0.02, 0);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.34, 0.012), new THREE.MeshStandardMaterial({ color: '#c4cdd6', metalness: 0.85, roughness: 0.28 }));
-    blade.position.set(0.01, 0.22, 0);
-    g.add(handle, blade);
-    return { group: g, fishingLine: null };
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createToadstoolTexture() {
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s; c.height = s;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#c43628';
+  ctx.fillRect(0, 0, s, s);
+  let seed = 883;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 42; i++) {
+    ctx.fillStyle = rnd() < 0.7 ? 'rgba(248,240,224,0.88)' : 'rgba(130,28,20,0.35)';
+    ctx.beginPath(); ctx.arc(rnd() * s, rnd() * s, 3 + rnd() * 5.5, 0, Math.PI * 2); ctx.fill();
   }
-  if (role === 'stonemason' || role === 'miner') {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.50, 6), MATS.timberLight);
-    shaft.position.y = 0.22;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.045, 0.04), MATS.iron);
-    head.position.y = 0.45;
-    const p1 = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.11, 4), MATS.iron);
-    p1.rotation.z = -Math.PI / 2;
-    p1.position.set(0.19, 0.45, 0);
-    const p2 = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.11, 4), MATS.iron);
-    p2.rotation.z = Math.PI / 2;
-    p2.position.set(-0.19, 0.45, 0);
-    g.add(shaft, head, p1, p2);
-    return { group: g, fishingLine: null };
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createBarkOrRockTexture(kind) {
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s; c.height = s;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = kind === 'bark' ? '#614025' : '#8b9096';
+  ctx.fillRect(0, 0, s, s);
+  let seed = kind === 'bark' ? 519 : 733;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  if (kind === 'bark') {
+    for (let i = 0; i < 160; i++) {
+      ctx.strokeStyle = rnd() < 0.5 ? 'rgba(42,26,14,0.45)' : 'rgba(132,94,58,0.35)';
+      ctx.lineWidth = 1.5 + rnd() * 2.5;
+      const x = rnd() * s;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + (rnd() - 0.5) * 6, s); ctx.stroke();
+    }
+  } else {
+    for (let i = 0; i < 240; i++) {
+      const v = 96 + Math.floor(rnd() * 88);
+      ctx.fillStyle = `rgba(${v},${v},${v - 4},0.42)`;
+      ctx.beginPath(); ctx.arc(rnd() * s, rnd() * s, 1.5 + rnd() * 4.5, 0, Math.PI * 2); ctx.fill();
+    }
   }
-  if (role === 'farmer') {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.62, 6), MATS.timberLight);
-    shaft.position.y = 0.28;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.036, 0.014), new THREE.MeshStandardMaterial({ color: '#c8d1d9', metalness: 0.82, roughness: 0.3 }));
-    blade.position.set(0.14, 0.58, 0);
-    blade.rotation.z = -0.22;
-    g.add(shaft, blade);
-    return { group: g, fishingLine: null };
-  }
-  if (role === 'hunter') {
-    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.016, 5, 12, Math.PI), MATS.timber);
-    bow.position.set(0, 0.12, 0);
-    bow.rotation.z = -Math.PI / 2;
-    const str = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.48, 4), MATS.plaster);
-    str.position.set(0, 0.12, 0);
-    g.add(bow, str);
-    return { group: g, fishingLine: null };
-  }
-  return null;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+  return tex;
 }
 
 export function getCargoColor(goodType) {

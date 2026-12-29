@@ -169,15 +169,19 @@ export function runEconomyDispatch(state, faction) {
     }
   }
 
-  // B2. Assign Carriers (and Donkeys on busy upgraded roads) to roads missing them
+  // B2. Assign Carriers (and Pack Donkeys on upgraded roads — a donkey frees up the human carrier & carries 2 goods!)
   for (const road of state.roads.values()) {
     if (road.faction !== faction) continue;
-    if (!road.carrierId || !state.settlers.has(road.carrierId)) {
-      road.carrierId = null;
-      dispatchRoadCarrier(state, road, false);
-    } else if (road.isUpgraded && (!road.donkeyId || !state.settlers.has(road.donkeyId))) {
-      road.donkeyId = null;
+    const hasDonkey = !!(road.donkeyId && state.settlers.has(road.donkeyId));
+    if (!hasDonkey) road.donkeyId = null;
+    const hasCarrier = !!(road.carrierId && state.settlers.has(road.carrierId));
+    if (!hasCarrier) road.carrierId = null;
+
+    if (road.isUpgraded && !hasDonkey) {
       dispatchRoadCarrier(state, road, true);
+    }
+    if (!hasDonkey && !hasCarrier) {
+      dispatchRoadCarrier(state, road, false);
     }
   }
 
