@@ -7,7 +7,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { OBJECT_TYPE, GOODS } from './constants.js';
 import { hashInt } from './worldMath.js';
 
-const MODEL_VERSION = '4';
+const MODEL_VERSION = '5';
 const glbCache = new Map(); // key -> THREE.Group | null
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const tunicMatCache = new Map(); // hex -> cloned MAT_Tunic THREE.Material
@@ -120,6 +120,52 @@ export function hasLoadedGlb(key) {
 export function getLoadedGlbClone(key) {
   const g = glbCache.get(key);
   return g ? g.clone(true) : null;
+}
+
+// Proportional heights & optional facing overrides for all 31 Flagstead buildings (raw Tripo GLBs load directly via MeshoptDecoder)
+export const BUILDING_MODEL_SPECS = {
+  headquarters:   { height: 5.20, rotY: 0 },
+  woodcutter:     { height: 2.35, rotY: 0 },
+  forester:       { height: 2.35, rotY: 0 },
+  quarry:         { height: 2.15, rotY: 0 },
+  well:           { height: 1.85, rotY: 0 },
+  fishery:        { height: 2.25, rotY: 0 },
+  hunter:         { height: 2.25, rotY: 0 },
+  barbecue:       { height: 2.10, rotY: 0 },
+  barracks:       { height: 2.65, rotY: 0 },
+  house:          { height: 2.25, rotY: 0 },
+  storehouse:     { height: 3.10, rotY: 0 },
+  sawmill:        { height: 2.75, rotY: 0 },
+  mill:           { height: 3.70, rotY: 0 },
+  bakery:         { height: 2.70, rotY: 0 },
+  brewery:        { height: 2.75, rotY: 0 },
+  slaughterhouse: { height: 2.65, rotY: 0 },
+  smelter:        { height: 2.85, rotY: 0 },
+  armory:         { height: 2.75, rotY: 0 },
+  metalworks:     { height: 2.70, rotY: 0 },
+  mint:           { height: 2.85, rotY: 0 },
+  school:         { height: 2.95, rotY: 0 },
+  guardhouse:     { height: 2.95, rotY: 0 },
+  watchtower:     { height: 3.75, rotY: 0 },
+  farm:           { height: 3.45, rotY: 0 },
+  pigfarm:        { height: 3.15, rotY: 0 },
+  donkeyfarm:     { height: 3.15, rotY: 0 },
+  fortress:       { height: 4.15, rotY: 0 },
+  coal_mine:      { height: 2.30, rotY: 0 },
+  iron_mine:      { height: 2.30, rotY: 0 },
+  gold_mine:      { height: 2.30, rotY: 0 },
+  granite_mine:   { height: 2.30, rotY: 0 },
+};
+
+export async function preloadBuildingGlbs(keys = Object.keys(BUILDING_MODEL_SPECS)) {
+  const chunkSize = 4;
+  for (let i = 0; i < keys.length; i += chunkSize) {
+    const chunk = keys.slice(i, i + chunkSize);
+    await Promise.allSettled(chunk.map((k) => {
+      const spec = BUILDING_MODEL_SPECS[k] || { height: 2.4 };
+      return tryLoadGlb(k, spec.height, spec);
+    }));
+  }
 }
 
 // Load a rigged/animated Blender .glb (with NLA animation clips) for SkeletonUtils instancing!

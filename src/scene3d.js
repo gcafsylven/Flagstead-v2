@@ -5,7 +5,7 @@ import { hasMatchingMineSign } from './mapGen.js';
 import { diagnoseRoadFailure, findRoadPath } from './pathfinding.js';
 import { buildRoad, callGeologist, demolishBuilding, findHQ, placeBuilding, placeFlag, toggleBuildingPause } from './simulation.js';
 import { createRendererAndLighting } from './lighting3d.js';
-import { buildNatureInstanced, createBuildingMesh3D, createFlagMesh3D, createSettlerMesh3D, getCargoColor, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, tryLoadGlb, tryLoadSkinnedGlb } from './models3d.js';
+import { buildNatureInstanced, createBuildingMesh3D, createFlagMesh3D, createSettlerMesh3D, getCargoColor, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadBuildingGlbs, tryLoadSkinnedGlb } from './models3d.js';
 import { buildRoadsMesh, buildTerrain3D, buildTerritoryBorderMesh } from './terrain3d.js';
 import { gridTo3D, worldToNearestGrid } from './worldMath.js';
 
@@ -77,16 +77,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
     selected: null,
   };
 
-  // Preload optional Blender .glb overrides silently in background (if placed in v2/assets/models/)
-  Promise.allSettled([
-    tryLoadGlb('headquarters', 5.2),
-    tryLoadSkinnedGlb('villager', 0.98),
-    tryLoadGlb('woodcutter', 2.25),
-    tryLoadGlb('sawmill', 2.2),
-    tryLoadGlb('quarry', 2.0),
-    tryLoadGlb('mill', 3.4),
-    tryLoadGlb('house', 1.8),
-  ]);
+  // Preload all Tripo/Blender .glb models cleanly in chunks (4 concurrent requests)
+  preloadBuildingGlbs();
+  tryLoadSkinnedGlb('villager', 0.98);
 
   function focusOnHQ() {
     const hq = findHQ(state, FACTION.PLAYER);
