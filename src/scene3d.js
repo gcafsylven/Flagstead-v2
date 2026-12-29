@@ -92,7 +92,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     quarry:         { x:  0.57, y: 2.32, z: -0.82, dark: false },
     well:           { x: -0.77, y: 2.34, z: -1.02, dark: false },
     fishery:        { x:  0.90, y: 2.41, z: -0.49, dark: false },
-    barbecue:       { x: -0.60, y: 2.61, z: -0.62, dark: false },
+    barbecue:       { x:  0.15, y: 3.04, z: -0.58, dark: false },
     house:          { x: -0.60, y: 2.43, z: -0.37, dark: false },
     sawmill:        { x:  1.08, y: 2.95, z: -0.58, dark: false },
     bakery:         { x:  1.06, y: 2.89, z: -0.54, dark: false },
@@ -756,7 +756,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
         if (fogOn && bld.faction !== FACTION.PLAYER && map.explored[map.idx(bld.x, bld.y)] === 0) continue;
         const off = BUILDING_CHIMNEY_OFFSETS[bld.type];
         if (!off) continue;
-        if (Math.random() > 0.42) continue;
+        if (Math.random() > (bld.type === 'barbecue' ? 0.78 : 0.42)) continue;
         const bp = gridTo3D(map, bld.x, bld.y);
         if (Math.hypot(bp.x - camState.target.x, bp.z - camState.target.z) > 44) continue;
         spawnSmokePuff(bp.x + off.x, bp.y + off.y, bp.z + off.z, off.dark);

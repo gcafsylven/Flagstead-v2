@@ -152,7 +152,7 @@ export const BUILDING_MODEL_SPECS = {
   well:           { height: 2.55, rotY: TRIPO_SE_ROT },
   fishery:        { height: 2.65, rotY: TRIPO_SE_ROT },
   hunter:         { height: 2.65, rotY: TRIPO_SE_ROT },
-  barbecue:       { height: 2.85, rotY: TRIPO_SE_ROT },
+  barbecue:       { height: 3.05, rotY: TRIPO_SE_ROT },
   barracks:       { height: 3.10, rotY: TRIPO_SE_ROT },
   house:          { height: 2.65, rotY: TRIPO_SE_ROT },
   storehouse:     { height: 3.60, rotY: TRIPO_SE_ROT, backOffset: 0.35 },
