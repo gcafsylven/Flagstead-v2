@@ -214,15 +214,12 @@ export function buildTerrain3D(map) {
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.90,
-    metalness: 0.02,
+    roughness: 0.95,
+    metalness: 0.0,
   });
 
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uGrassTex = { value: grassTex };
-    shader.uniforms.uSandTex = { value: sandTex };
-    shader.uniforms.uRockTex = { value: rockTex };
-    shader.uniforms.uSnowTex = { value: snowTex };
+    shader.uniforms.uTerrainTime = fogUniforms.uFogTime;
     shader.uniforms.uFogTex = fogUniforms.uFogTex;
     shader.uniforms.uFogEnabled = fogUniforms.uFogEnabled;
     shader.uniforms.uFogMapSize = fogUniforms.uFogMapSize;
@@ -246,54 +243,89 @@ export function buildTerrain3D(map) {
       .replace(
         '#include <common>',
         `#include <common>
-        uniform sampler2D uGrassTex;
-        uniform sampler2D uSandTex;
-        uniform sampler2D uRockTex;
-        uniform sampler2D uSnowTex;
+        uniform float uTerrainTime;
         uniform sampler2D uFogTex;
         uniform float uFogEnabled;
         uniform vec2 uFogMapSize;
         varying vec3 vTerrainWorldPos;
-        varying vec4 vBiomeW;`
+        varying vec4 vBiomeW;
+
+        float tHash21(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.5);
+          return fract(p.x * p.y);
+        }
+        float tNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(tHash21(i), tHash21(i + vec2(1.0, 0.0)), f.x),
+            mix(tHash21(i + vec2(0.0, 1.0)), tHash21(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+        float tFbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.55;
+          mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+          for (int i = 0; i < 2; i++) {
+            v += a * tNoise(p);
+            p = rot * p * 2.03 + vec2(4.1, 2.7);
+            a *= 0.45;
+          }
+          return v;
+        }`
+      )
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+        vec3 tFaceN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+        if (dot(tFaceN, normal) < 0.0) tFaceN = -tFaceN;
+        normal = normalize(mix(normal, tFaceN, 0.42));`
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        vec2 wuv = vTerrainWorldPos.xz * 0.21;
-        // Rotated secondary macro sample breaks up any visible repeating tile seams!
-        mat2 rotM = mat2(0.80, -0.60, 0.60, 0.80);
-        vec2 wuv2 = rotM * (vTerrainWorldPos.xz * 0.085) + vec2(3.7, 1.9);
-        float macroMix = smoothstep(-0.35, 0.55, sin(vTerrainWorldPos.x * 0.11 + vTerrainWorldPos.z * 0.07) * cos(vTerrainWorldPos.z * 0.09 - vTerrainWorldPos.x * 0.05));
+        // Equilateral triangular simplex lattice for clean storybook low-poly meadow facets
+        vec2 tp = mat2(0.96, -0.28, 0.28, 0.96) * (vTerrainWorldPos.xz * 0.34);
+        vec2 sPos = vec2(tp.x + tp.y * 0.57735027, tp.y * 1.15470054);
+        vec2 cell = floor(sPos);
+        vec2 frac = fract(sPos);
+        vec2 triId = cell + (frac.x > frac.y ? vec2(0.33, 0.0) : vec2(0.0, 0.67));
+        float triH = tHash21(triId);
 
-        vec3 g1 = texture2D(uGrassTex, wuv).rgb;
-        vec3 g2 = texture2D(uGrassTex, wuv2).rgb;
-        vec3 grassCol = mix(g1, g2, macroMix * 0.38);
+        // Smooth broad painterly regions (zero noisy photo grit)
+        float regA = tFbm(vTerrainWorldPos.xz * 0.065);
+        float regB = tNoise(vTerrainWorldPos.xz * 0.14 + vec2(7.3, -4.1));
+        float regMix = clamp(regA * 0.72 + regB * 0.28, 0.0, 1.0);
 
-        vec3 sandCol = mix(texture2D(uSandTex, wuv * 0.92).rgb, texture2D(uSandTex, wuv2).rgb, 0.30);
-        vec3 rockCol = mix(texture2D(uRockTex, wuv * 0.85).rgb, texture2D(uRockTex, wuv2 * 1.1).rgb, 0.32);
-        vec3 snowCol = texture2D(uSnowTex, wuv * 0.72).rgb;
+        // Grass (linear RGB tuned for warm storybook olive-lime under MeshStandardMaterial + ACESFilmic)
+        vec3 cloverShade = vec3(0.118, 0.275, 0.032);
+        vec3 springBase  = vec3(0.195, 0.380, 0.044);
+        vec3 sunnyLime   = vec3(0.305, 0.495, 0.058);
+        vec3 grassCol = regMix < 0.5
+          ? mix(cloverShade, springBase, regMix * 2.0)
+          : mix(springBase, sunnyLime, (regMix - 0.5) * 2.0);
+        // Clean warm/cool polygonal tonal facets even on flat plains (~±8.5%)
+        grassCol *= mix(vec3(0.915, 0.945, 0.960), vec3(1.085, 1.062, 0.900), triH);
+
+        // Living animated sunlit breeze wave drifting across the meadow
+        float windWave = sin(dot(vTerrainWorldPos.xz, vec2(0.26, 0.16)) - uTerrainTime * 1.10 + regA * 3.0);
+        float windSheen = smoothstep(0.22, 0.96, windWave) * 0.068;
+        grassCol *= (1.0 + windSheen) * mix(vec3(1.0), vec3(1.05, 1.03, 0.90), windSheen * 5.0);
+
+        // Velvety stylized sand, slate cliff rock, and snow
+        float duneWave = tNoise(vTerrainWorldPos.xz * 0.18 + vec2(-3.2, 5.4));
+        vec3 sandCol = vec3(0.52, 0.38, 0.165) * (0.96 + duneWave * 0.08) * (0.97 + triH * 0.06);
+        vec3 rockCol = vec3(0.24, 0.265, 0.295) * (0.915 + triH * 0.17);
+        vec3 snowCol = vec3(0.68, 0.75, 0.84) * (0.965 + triH * 0.07);
 
         vec4 bw = max(vBiomeW, vec4(0.0));
         float bSum = max(0.001, bw.x + bw.y + bw.z + bw.w);
         bw /= bSum;
         vec3 terrainTexCol = grassCol * bw.x + sandCol * bw.y + rockCol * bw.z + snowCol * bw.w;
-
-        // Rich meadow patch variation: sunlit clover, mossy woodland patches, loamy specks & tiny wildflower hints!
-        float pA = sin(vTerrainWorldPos.x * 0.23 + vTerrainWorldPos.z * 0.17) * cos(vTerrainWorldPos.z * 0.19 - vTerrainWorldPos.x * 0.11);
-        float pB = sin(vTerrainWorldPos.x * 0.58 - vTerrainWorldPos.z * 0.43 + sin(vTerrainWorldPos.z * 0.31));
-        float pFine = sin(vTerrainWorldPos.x * 1.9 + pB * 1.8) * cos(vTerrainWorldPos.z * 1.7 + pA * 1.6);
-        vec3 warmClover = vec3(1.09, 1.07, 0.84);
-        vec3 mossyPatch = vec3(0.84, 0.94, 0.80);
-        vec3 loamSpeck  = vec3(0.76, 0.67, 0.50);
-        float grassMask = smoothstep(0.10, 0.55, bw.x);
-        vec3 patchTint = mix(vec3(1.0), warmClover, smoothstep(0.15, 0.68, pA) * 0.48 * grassMask);
-        patchTint = mix(patchTint, mossyPatch, smoothstep(-0.15, -0.68, pA) * 0.44 * grassMask);
-        patchTint = mix(patchTint, loamSpeck, smoothstep(0.68, 0.96, pB * pFine) * 0.34 * grassMask);
-        terrainTexCol *= patchTint;
-
-        // Subtle warm/cool painterly meadow dapple
-        float dapple = 1.0 + sin(vTerrainWorldPos.x * 0.18 + vTerrainWorldPos.z * 0.13) * 0.055;
-        diffuseColor.rgb *= terrainTexCol * dapple;
+        diffuseColor.rgb *= terrainTexCol;
 
         if (uFogEnabled > 0.5) {
           vec2 fuv = clamp((vTerrainWorldPos.xz / uFogMapSize) + 0.5, 0.0, 1.0);
@@ -305,7 +337,7 @@ export function buildTerrain3D(map) {
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'flagstead-hd-terrain-v5-fog';
+  mat.customProgramCacheKey = () => 'flagstead-stylized-terrain-v6-fog';
 
   const terrainMesh = new THREE.Mesh(geo, mat);
   terrainMesh.receiveShadow = true;
@@ -627,7 +659,20 @@ let yardDirtTex = null;
 let yardDirtMat = null;
 function getYardDirtMaterial() {
   if (!yardDirtMat) {
-    yardDirtTex = loadTiledTex('yard_dirt.png', false);
+    const s = 128;
+    const c = document.createElement('canvas');
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(s * 0.5, s * 0.5, s * 0.06, s * 0.5, s * 0.5, s * 0.48);
+    g.addColorStop(0.00, 'rgba(202, 176, 126, 0.44)');
+    g.addColorStop(0.52, 'rgba(190, 164, 114, 0.22)');
+    g.addColorStop(0.84, 'rgba(182, 158, 108, 0.06)');
+    g.addColorStop(1.00, 'rgba(182, 158, 108, 0.00)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+    yardDirtTex = new THREE.CanvasTexture(c);
+    yardDirtTex.colorSpace = THREE.SRGBColorSpace;
     yardDirtMat = new THREE.MeshStandardMaterial({
       map: yardDirtTex,
       transparent: true,
@@ -713,42 +758,29 @@ function createRoadTexture(isStone) {
   const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 
   if (!isStone) {
-    // Smooth warm packed-earth dirt path (NO twin wheel-rut lines!) with feathered grass-blending edges
+    // Clean stylized sandy-beige footpath matching storybook cartoon grass
     const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0.00, 'rgba(156, 124, 82, 0.00)');
-    grad.addColorStop(0.14, 'rgba(156, 124, 82, 0.56)');
-    grad.addColorStop(0.28, 'rgba(178, 144, 98, 0.94)');
-    grad.addColorStop(0.50, 'rgba(186, 152, 106, 0.96)');
-    grad.addColorStop(0.72, 'rgba(178, 144, 98, 0.94)');
-    grad.addColorStop(0.86, 'rgba(156, 124, 82, 0.56)');
-    grad.addColorStop(1.00, 'rgba(156, 124, 82, 0.00)');
+    grad.addColorStop(0.00, 'rgba(186, 158, 108, 0.00)');
+    grad.addColorStop(0.11, 'rgba(186, 158, 108, 0.84)');
+    grad.addColorStop(0.24, 'rgba(206, 180, 130, 0.95)');
+    grad.addColorStop(0.50, 'rgba(210, 184, 134, 0.96)');
+    grad.addColorStop(0.76, 'rgba(206, 180, 130, 0.95)');
+    grad.addColorStop(0.89, 'rgba(186, 158, 108, 0.84)');
+    grad.addColorStop(1.00, 'rgba(186, 158, 108, 0.00)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Rich organic soil mottling & subtle warm/cool loam grain (tiled vertically)
-    for (let i = 0; i < 480; i++) {
-      const x = 24 + rnd() * (w - 48);
+    // Gentle low-contrast warm/cool painterly blotches (no gritty dark pebbles)
+    for (let i = 0; i < 110; i++) {
+      const x = 30 + rnd() * (w - 60);
       const y = rnd() * h;
-      const r = 2.0 + rnd() * 7.5;
-      const shade = rnd();
-      ctx.fillStyle = shade < 0.40
-        ? `rgba(132, 100, 62, ${0.12 + rnd() * 0.14})`
-        : shade < 0.80
-          ? `rgba(212, 180, 128, ${0.12 + rnd() * 0.14})`
-          : `rgba(112, 84, 52, ${0.12 + rnd() * 0.12})`;
-      ctx.beginPath(); ctx.ellipse(x, y, r * 1.15, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
-      if (y < 12) { ctx.beginPath(); ctx.ellipse(x, y + h, r * 1.15, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
-      if (y > h - 12) { ctx.beginPath(); ctx.ellipse(x, y - h, r * 1.15, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
-    }
-
-    // Scattered tiny pebbles & grit
-    for (let i = 0; i < 160; i++) {
-      const x = 32 + rnd() * (w - 64);
-      const y = rnd() * h;
-      const r = 0.9 + rnd() * 2.2;
-      const v = 148 + Math.floor(rnd() * 58);
-      ctx.fillStyle = `rgba(${v}, ${v - 14}, ${v - 30}, ${0.42 + rnd() * 0.28})`;
-      ctx.beginPath(); ctx.ellipse(x, y, r * 1.2, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
+      const r = 6.0 + rnd() * 14.0;
+      ctx.fillStyle = rnd() < 0.5
+        ? `rgba(176, 148, 98, ${0.09 + rnd() * 0.08})`
+        : `rgba(226, 204, 156, ${0.09 + rnd() * 0.08})`;
+      ctx.beginPath(); ctx.ellipse(x, y, r * 1.25, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
+      if (y < 18) { ctx.beginPath(); ctx.ellipse(x, y + h, r * 1.25, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
+      if (y > h - 18) { ctx.beginPath(); ctx.ellipse(x, y - h, r * 1.25, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
     }
   } else {
     // Interlocking rounded medieval cobblestone highway with clean mossy curbs
@@ -812,19 +844,19 @@ function createRoundJunctionMaterial(isStone) {
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
   if (!isStone) {
-    // 360° soft organic dirt pad blending invisibly into intersecting dirt paths!
-    const g = ctx.createRadialGradient(cx, cy, s * 0.08, cx, cy, s * 0.47);
-    g.addColorStop(0.0, 'rgba(182, 148, 102, 0.96)');
-    g.addColorStop(0.55, 'rgba(174, 140, 94, 0.88)');
-    g.addColorStop(0.82, 'rgba(156, 124, 82, 0.42)');
-    g.addColorStop(1.0, 'rgba(156, 124, 82, 0.00)');
+    // 360° clean stylized sandy-beige junction pad blending seamlessly into footpaths
+    const g = ctx.createRadialGradient(cx, cy, s * 0.10, cx, cy, s * 0.47);
+    g.addColorStop(0.0, 'rgba(210, 184, 134, 0.96)');
+    g.addColorStop(0.62, 'rgba(202, 176, 126, 0.92)');
+    g.addColorStop(0.86, 'rgba(186, 158, 108, 0.72)');
+    g.addColorStop(1.0, 'rgba(186, 158, 108, 0.00)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 24; i++) {
       const a = rnd() * Math.PI * 2;
-      const d = Math.pow(rnd(), 0.7) * s * 0.36;
-      ctx.fillStyle = rnd() < 0.5 ? 'rgba(132,100,62,0.18)' : 'rgba(212,180,128,0.18)';
-      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 2 + rnd() * 4, 0, Math.PI * 2); ctx.fill();
+      const d = Math.pow(rnd(), 0.7) * s * 0.32;
+      ctx.fillStyle = rnd() < 0.5 ? 'rgba(176,148,98,0.12)' : 'rgba(226,204,156,0.12)';
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 4 + rnd() * 7, 0, Math.PI * 2); ctx.fill();
     }
   } else {
     // Neat circular medieval cobblestone plaza connecting upgraded stone roads seamlessly over flags!

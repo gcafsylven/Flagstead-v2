@@ -1291,33 +1291,33 @@ function getTreeMulchMaterial() {
   const ctx = canvas.getContext('2d');
   const cx = s * 0.5, cy = s * 0.5;
 
-  // Soft outer woodland soil blend
-  const g1 = ctx.createRadialGradient(cx, cy, s * 0.06, cx, cy, s * 0.48);
-  g1.addColorStop(0.0, 'rgba(54, 38, 22, 0.82)');
-  g1.addColorStop(0.32, 'rgba(72, 52, 30, 0.62)');
-  g1.addColorStop(0.62, 'rgba(84, 62, 36, 0.28)');
-  g1.addColorStop(1.0, 'rgba(84, 62, 36, 0.00)');
+  // Soft stylized olive-green contact shadow blending trees cleanly into the cartoon meadow
+  const g1 = ctx.createRadialGradient(cx, cy, s * 0.06, cx, cy, s * 0.46);
+  g1.addColorStop(0.0, 'rgba(34, 52, 18, 0.44)');
+  g1.addColorStop(0.38, 'rgba(44, 66, 22, 0.28)');
+  g1.addColorStop(0.70, 'rgba(54, 78, 26, 0.12)');
+  g1.addColorStop(1.0, 'rgba(54, 78, 26, 0.00)');
   ctx.fillStyle = g1;
   ctx.fillRect(0, 0, s, s);
 
   // Offset soft ambient shadow to match sun direction
-  const g2 = ctx.createRadialGradient(cx + 10, cy + 7, s * 0.04, cx + 10, cy + 7, s * 0.40);
-  g2.addColorStop(0.0, 'rgba(14, 24, 9, 0.46)');
-  g2.addColorStop(0.55, 'rgba(16, 28, 10, 0.20)');
-  g2.addColorStop(1.0, 'rgba(16, 28, 10, 0.00)');
+  const g2 = ctx.createRadialGradient(cx + 10, cy + 7, s * 0.04, cx + 10, cy + 7, s * 0.38);
+  g2.addColorStop(0.0, 'rgba(18, 32, 10, 0.30)');
+  g2.addColorStop(0.55, 'rgba(22, 38, 12, 0.14)');
+  g2.addColorStop(1.0, 'rgba(22, 38, 12, 0.00)');
   ctx.fillStyle = g2;
   ctx.fillRect(0, 0, s, s);
 
-  // Scattered organic leaf litter, pine needles & soil specks
+  // Subtle soft mossy ground dapple (no harsh muddy soil specks)
   let seed = 7717;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let i = 0; i < 85; i++) {
+  for (let i = 0; i < 28; i++) {
     const a = rnd() * Math.PI * 2;
-    const d = Math.pow(rnd(), 0.72) * s * 0.39;
+    const d = Math.pow(rnd(), 0.72) * s * 0.34;
     const lx = cx + Math.cos(a) * d;
     const ly = cy + Math.sin(a) * d;
-    ctx.fillStyle = rnd() < 0.55 ? 'rgba(98, 70, 38, 0.55)' : 'rgba(128, 86, 42, 0.42)';
-    ctx.beginPath(); ctx.ellipse(lx, ly, 2 + rnd() * 3.5, 1 + rnd() * 1.8, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = rnd() < 0.55 ? 'rgba(64, 86, 30, 0.22)' : 'rgba(84, 74, 38, 0.16)';
+    ctx.beginPath(); ctx.ellipse(lx, ly, 3 + rnd() * 4.5, 1.5 + rnd() * 2.2, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -2658,13 +2658,13 @@ function createGroundCardTexture(kind) {
   ctx.clearRect(0, 0, s, s);
   let seed = kind === 'flowers' ? 6007 : 3191;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  // Lush green blades fanning up from base
+  // Lush sunny cartoon blades fanning up from base
   for (let i = 0; i < 16; i++) {
     const bx = 26 + rnd() * 76;
     const tx = bx + (bx - 64) * 0.45 + (rnd() - 0.5) * 20;
     const ty = kind === 'flowers' ? 28 + rnd() * 44 : 26 + rnd() * 56;
-    ctx.strokeStyle = rnd() < 0.5 ? '#487528' : '#659436';
-    ctx.lineWidth = 4 + rnd() * 3;
+    ctx.strokeStyle = rnd() < 0.5 ? '#68a336' : '#8bc44c';
+    ctx.lineWidth = 4.5 + rnd() * 3;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(bx, 124);
