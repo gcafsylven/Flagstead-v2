@@ -5,7 +5,7 @@ import { hasMatchingMineSign } from './mapGen.js';
 import { diagnoseRoadFailure, findRoadPath } from './pathfinding.js';
 import { buildRoad, callGeologist, callScout, clearToolQueue, demolishBuilding, enqueueToolOrder, findHQ, launchAttack, placeBuilding, placeFlag, removeFlag, removeRoad, setBuildingTargetSoldiers, toggleBuildingGold, toggleBuildingPause } from './simulation.js';
 import { createRendererAndLighting } from './lighting3d.js';
-import { buildNatureInstanced, createAnimalMesh3D, createBuildingMesh3D, createConstructionPile3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, getLoadedTreeMask, hasLoadedAnimalGlb, hasLoadedBuildingSprite, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadAnimalGlbs, preloadBuildingGlbs, preloadBuildingSprites, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime, updateTreeWindTime } from './models3d.js';
+import { buildNatureInstanced, createAnimalMesh3D, createBuildingMesh3D, createConstructionPile3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, getLoadedTreeMask, hasLoadedAnimalGlb, hasLoadedBuildingSprite, hasLoadedGlb, hasLoadedShadowGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadAnimalGlbs, preloadBuildingGlbs, preloadBuildingSprites, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime, updateTreeWindTime } from './models3d.js';
 import { buildBuildingYardsMesh, buildRoadsMesh, buildTerrain3D, buildTerritoryBorderMesh } from './terrain3d.js';
 import { WATER_LEVEL, gridTo3D, sampleHeight3D, worldToNearestGrid } from './worldMath.js';
 
@@ -688,7 +688,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
     // 1. Buildings (hot-swaps seamlessly from placeholder to 2.5D PNG sprite or Blender GLB + live construction material piles!)
     for (const [id, bld] of state.buildings) {
       const stageBucket = bld.state === 'constructing' ? Math.floor((bld.buildProgress || 0) * 3) : 9;
-      const assetMode = hasLoadedBuildingSprite(bld.type) ? 'spr' : (hasLoadedGlb(bld.type) ? 'glb' : 'proc');
+      const assetMode = hasLoadedBuildingSprite(bld.type)
+        ? (hasLoadedShadowGlb(`${bld.type}_shadow`) ? 'sprs' : 'spr')
+        : (hasLoadedGlb(bld.type) ? 'glb' : 'proc');
       const key = `${bld.type}:${bld.state}:${stageBucket}:${assetMode}:${bld.faction}`;
       let rec = buildingMeshes.get(id);
       if (!rec || rec.stateKey !== key) {

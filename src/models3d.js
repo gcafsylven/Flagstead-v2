@@ -9,6 +9,7 @@ import { WATER_LEVEL, hashInt, sampleHeight3D } from './worldMath.js';
 import { ASSET_VERSION } from './version.js';
 
 const glbCache = new Map(); // key -> THREE.Group | null
+const shadowGlbCache = new Map(); // key -> THREE.Group | null
 const buildingSpriteCache = new Map(); // key -> THREE.Texture | null
 const spriteTexLoader = new THREE.TextureLoader();
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
@@ -88,6 +89,7 @@ const SPRITES_BASE_URL = new URL('../assets/sprites/', import.meta.url).href;
 export const BUILDING_SPRITE_SPECS = {
   headquarters: {
     file: 'headquarters.png',
+    shadowGlb: 'headquarters_shadow',
     screenWidth: 6.25,
     aspect: 953 / 1024,
     offsetX: -0.68,
@@ -159,8 +161,47 @@ export function hasLoadedBuildingSprite(key) {
   return !!buildingSpriteCache.get(key);
 }
 
+export async function tryLoadShadowGlb(key) {
+  if (!key) return null;
+  if (shadowGlbCache.has(key)) return shadowGlbCache.get(key);
+  const url = `${MODELS_BASE_URL}${key}.glb?v=${ASSET_VERSION}`;
+  try {
+    const res = await fetch(url, { method: 'HEAD' });
+    if (!res.ok) {
+      shadowGlbCache.set(key, null);
+      return null;
+    }
+    const gltf = await gltfLoader.loadAsync(url);
+    const root = gltf.scene;
+    // Keep exact calibrated identity transform (pre-aligned to the 2.5D PNG sprite in Blender!)
+    root.traverse((c) => {
+      if (c.isMesh) {
+        c.material = SHADOW_PROXY_MAT;
+        c.castShadow = true;
+        c.receiveShadow = false;
+        c.userData.isShadowProxy = true;
+      }
+    });
+    shadowGlbCache.set(key, root);
+    return root;
+  } catch {
+    shadowGlbCache.set(key, null);
+    return null;
+  }
+}
+
+export function hasLoadedShadowGlb(key) {
+  return !!shadowGlbCache.get(key);
+}
+
 export async function preloadBuildingSprites(keys = Object.keys(BUILDING_SPRITE_SPECS)) {
-  await Promise.allSettled(keys.map((k) => tryLoadBuildingSprite(k)));
+  await Promise.allSettled(keys.map(async (k) => {
+    const spec = BUILDING_SPRITE_SPECS[k];
+    await Promise.allSettled([
+      tryLoadBuildingSprite(k),
+      spec?.shadowGlb ? tryLoadShadowGlb(spec.shadowGlb) : Promise.resolve(),
+    ]);
+  }));
 }
 
 function createBuildingSpriteMesh3D(type, faction = 0) {
@@ -215,34 +256,47 @@ function createBuildingSpriteMesh3D(type, faction = 0) {
   aoMesh.userData.isContactShadow = true;
   g.add(aoMesh);
 
-  // Lightweight invisible 3D shadow-caster proxy matching the castle silhouette
-  const proxyGrp = new THREE.Group();
-  proxyGrp.position.set(spec.aoOffsetX, 0, spec.aoOffsetZ);
-  proxyGrp.userData.isShadowProxy = true;
-  const addShadowMesh = (pGeo, px, py, pz) => {
-    const pm = new THREE.Mesh(pGeo, SHADOW_PROXY_MAT);
-    pm.position.set(px, py, pz);
-    pm.castShadow = true;
-    pm.receiveShadow = false;
-    pm.userData.isShadowProxy = true;
-    proxyGrp.add(pm);
-  };
-  // 4 corner turret cylinders
-  const turretPositions = [
-    [-2.0, -1.35, 0.56, 2.55],
-    [ 2.0, -1.35, 0.56, 2.55],
-    [-1.95, 1.35, 0.58, 2.75],
-    [ 1.95, 1.35, 0.58, 2.60],
-  ];
-  for (const [tx, tz, tr, th] of turretPositions) {
-    addShadowMesh(new THREE.CylinderGeometry(tr * 0.85, tr, th, 8), tx, th * 0.5, tz);
+  // Invisible calibrated 3D castle shadow-caster proxy (exact Blender silhouette if loaded, else simple fallback)
+  const shadowRoot = spec.shadowGlb ? shadowGlbCache.get(spec.shadowGlb) : null;
+  if (shadowRoot) {
+    const proxyClone = shadowRoot.clone(true);
+    proxyClone.userData.isShadowProxy = true;
+    proxyClone.traverse((c) => {
+      if (c.isMesh) {
+        c.material = SHADOW_PROXY_MAT;
+        c.castShadow = true;
+        c.receiveShadow = false;
+        c.userData.isShadowProxy = true;
+      }
+    });
+    g.add(proxyClone);
+  } else {
+    // Lightweight fallback primitive proxy before GLB finishes loading
+    const proxyGrp = new THREE.Group();
+    proxyGrp.position.set(spec.aoOffsetX, 0, spec.aoOffsetZ);
+    proxyGrp.userData.isShadowProxy = true;
+    const addShadowMesh = (pGeo, px, py, pz) => {
+      const pm = new THREE.Mesh(pGeo, SHADOW_PROXY_MAT);
+      pm.position.set(px, py, pz);
+      pm.castShadow = true;
+      pm.receiveShadow = false;
+      pm.userData.isShadowProxy = true;
+      proxyGrp.add(pm);
+    };
+    const turretPositions = [
+      [-2.0, -1.35, 0.56, 2.55],
+      [ 2.0, -1.35, 0.56, 2.55],
+      [-1.95, 1.35, 0.58, 2.75],
+      [ 1.95, 1.35, 0.58, 2.60],
+    ];
+    for (const [tx, tz, tr, th] of turretPositions) {
+      addShadowMesh(new THREE.CylinderGeometry(tr * 0.85, tr, th, 8), tx, th * 0.5, tz);
+    }
+    addShadowMesh(new THREE.BoxGeometry(3.4, 2.6, 2.2), -0.1, 1.3, -0.15);
+    addShadowMesh(new THREE.BoxGeometry(4.1, 1.35, 2.9), 0, 0.68, 0.05);
+    addShadowMesh(new THREE.CylinderGeometry(0.62, 0.72, 4.9, 8), 0.35, 2.45, -0.55);
+    g.add(proxyGrp);
   }
-  // Main keep box + outer curtain wall base
-  addShadowMesh(new THREE.BoxGeometry(3.4, 2.6, 2.2), -0.1, 1.3, -0.15);
-  addShadowMesh(new THREE.BoxGeometry(4.1, 1.35, 2.9), 0, 0.68, 0.05);
-  // Tall central clock tower cylinder
-  addShadowMesh(new THREE.CylinderGeometry(0.62, 0.72, 4.9, 8), 0.35, 2.45, -0.55);
-  g.add(proxyGrp);
 
   return g;
 }
@@ -460,9 +514,13 @@ export async function preloadAllAssets3D(onProgress = () => {}, preloadTerrainFn
     tick('Terrain textures ready');
   }
 
-  // 2.5D PNG building sprites
+  // 2.5D PNG building sprites + calibrated invisible 3D shadow-caster proxies
   await Promise.allSettled(spriteKeys.map(async (k) => {
-    await tryLoadBuildingSprite(k);
+    const spec = BUILDING_SPRITE_SPECS[k];
+    await Promise.allSettled([
+      tryLoadBuildingSprite(k),
+      spec?.shadowGlb ? tryLoadShadowGlb(spec.shadowGlb) : Promise.resolve(),
+    ]);
     tick('Loading building sprites...');
   }));
 
