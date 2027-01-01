@@ -3,7 +3,7 @@
 
 export const CELL_X = 2.15;
 export const CELL_Z = 1.86;
-export const ELEV_Y = 0.62;
+export const ELEV_Y = 0.78;
 export const WATER_LEVEL = 0.14;
 
 export function getMapOrigin(map) {

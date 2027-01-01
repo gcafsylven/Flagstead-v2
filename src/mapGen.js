@@ -230,25 +230,37 @@ export function createMap(scenario) {
         }
       }
 
-      // Add natural rolling hills, ridges, valleys & gentle terraces on land (Settlers-2 sweeping domes)
+      // Add rich multi-level rolling hills, valleys & natural stepped terraces on land
       if (h > 0.45) {
         const landMask = smoothstep(Math.min(1, (h - 0.45) / 1.4));
-        const hillWave = (fbm(warpX * 0.056, warpY * 0.056, seed + 733, 3) - 0.47) * 6.5;
+        const hillWave = (fbm(warpX * 0.056, warpY * 0.056, seed + 733, 3) - 0.47) * 8.6;
+        const medWave = (fbm(warpX * 0.105, warpY * 0.105, seed + 1877, 2) - 0.48) * 3.4;
         const ridgeN = 1 - Math.abs(fbm(warpX * 0.078, warpY * 0.078, seed + 1451, 2) * 2 - 1);
         const ridgeLift = (ridgeN * ridgeN - 0.28) * 3.1;
-        h += (hillWave + ridgeLift) * landMask;
-        // Gentle natural terracing keeps buildable benches on hilltops & valley floors
-        h += Math.sin(h * 1.35) * 0.24 * landMask;
+        h += (hillWave + medWave + ridgeLift) * landMask;
+        // Distinct readable natural terrace benches on hilltops & valley floors
+        h += Math.sin(h * 1.75) * 0.44 * landMask;
       }
 
-      // Add multi-peak rolling mountain domes & mine-friendly saddles across the continent
-      for (const m of mountainCenters) {
-        const d = gridDist(x, y, m.x, m.y);
+      // Add meandering non-conical mountain ridges, spurs & plateau shoulders across the continent
+      for (let mIdx = 0; mIdx < mountainCenters.length; mIdx++) {
+        const m = mountainCenters[mIdx];
+        const wOffX = (fbm(x * 0.09, y * 0.09, seed + 313, 2) - 0.5) * 4.2;
+        const wOffY = (fbm(x * 0.09 + 7.1, y * 0.09 - 4.3, seed + 319, 2) - 0.5) * 4.2;
+        const wx = x + wOffX;
+        const wy = y + wOffY;
+        const dxM = (wx - m.x) * 1.15;
+        const dyM = wy - m.y;
+        const ang = mIdx * 1.15 + (seed % 17) * 0.37;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const along = (dxM * ca + dyM * sa) * 0.74;
+        const across = (-dxM * sa + dyM * ca) * 1.18;
+        const d = Math.hypot(along, across);
         if (d < m.r * 1.45) {
           const factor = Math.max(0, 1 - d / (m.r * 1.4));
-          const ridgeNoise = fbm(x * 0.13, y * 0.13, seed + 555, 3);
+          const ridgeNoise = fbm(wx * 0.13, wy * 0.13, seed + 555, 3);
           const dome = Math.sin(factor * Math.PI * 0.5);
-          h += (Math.pow(factor, 1.45) * 5.8) + dome * (ridgeNoise * 4.4);
+          h += (Math.pow(factor, 1.05) * 5.2) + dome * (ridgeNoise * 4.8);
         }
       }
 
@@ -261,16 +273,16 @@ export function createMap(scenario) {
       const px = playerStart.x + dxPA * projT - (dyPA / Math.sqrt(lenSq)) * curveOff;
       const py = playerStart.y + dyPA * projT + (dxPA / Math.sqrt(lenSq)) * curveOff;
       const dCorridor = gridDist(x, y, px, py);
-      if (dCorridor < 9.5 && h < 2.2) {
-        const cBlend = smoothstep(1 - dCorridor / 9.5);
-        h = h * (1 - cBlend * 0.82) + 2.4 * (cBlend * 0.82);
+      if (dCorridor < 8.0 && h < 1.35) {
+        const cBlend = smoothstep(1 - dCorridor / 8.0);
+        h = h * (1 - cBlend * 0.82) + 1.75 * (cBlend * 0.82);
       }
 
-      // Flatten starting valleys so both HQs have lush buildable space with hills nearby
+      // Flatten tight starting HQ courtyards so rolling hills & valleys frame the settlement closely
       for (const start of [playerStart, aiStart]) {
         const d = gridDist(x, y, start.x, start.y);
-        if (d < 7.5) {
-          const blend = smoothstep(Math.max(0, 1 - d / 7.5));
+        if (d < 5.0) {
+          const blend = smoothstep(Math.max(0, 1 - d / 5.0));
           h = h * (1 - blend) + 2.4 * blend;
         }
       }
@@ -319,25 +331,46 @@ export function createMap(scenario) {
     }
   }
 
-  // Raise gentle cosine-bell starter mountain domes BEFORE smoothing so there are ZERO cliff steps!
+  // Raise natural multi-lobe meandering ridge massifs BEFORE smoothing (zero circular cones!)
   const richMountainCenters = [];
   const raiseRichMountainDome = (start, dirX, dirY) => {
-    const mx = Math.max(7, Math.min(width - 8, Math.round(start.x + dirX * 10)));
-    const my = Math.max(7, Math.min(height - 8, Math.round(start.y + dirY * 9)));
+    const mx = Math.max(8, Math.min(width - 9, Math.round(start.x + dirX * 10)));
+    const my = Math.max(8, Math.min(height - 9, Math.round(start.y + dirY * 9)));
     richMountainCenters.push({ x: mx, y: my, start });
-    for (let dy = -7; dy <= 7; dy++) {
-      for (let dx = -7; dx <= 7; dx++) {
+    const rAng = (((start.x * 7 + start.y * 13 + seed) % 360) * Math.PI) / 180;
+    const lobes = [
+      { cx: mx, cy: my, rad: 6.2, mul: 1.00 },
+      { cx: mx + Math.cos(rAng) * 3.4, cy: my + Math.sin(rAng) * 3.4, rad: 5.2, mul: 0.90 },
+      { cx: mx - Math.sin(rAng) * 2.8, cy: my + Math.cos(rAng) * 2.8, rad: 4.4, mul: 0.74 },
+    ];
+    for (let dy = -10; dy <= 10; dy++) {
+      for (let dx = -10; dx <= 10; dx++) {
         const x = mx + dx;
         const y = my + dy;
         if (x < 3 || y < 3 || x >= width - 3 || y >= height - 3) continue;
-        const d = gridDist(x, y, mx, my);
-        if (d > 6.8 || gridDist(x, y, start.x, start.y) <= 5.2) continue;
+        if (gridDist(x, y, start.x, start.y) <= 5.3) continue;
+        const wx = x + (fbm(x * 0.18, y * 0.18, seed + 701, 2) - 0.5) * 2.2;
+        const wy = y + (fbm(x * 0.18 + 5.2, y * 0.18 - 3.7, seed + 709, 2) - 0.5) * 2.2;
+        let lobeH = 0;
+        for (const lb of lobes) {
+          const ld = gridDist(wx, wy, lb.cx, lb.cy);
+          if (ld < lb.rad) {
+            const bell = 0.5 * (1 + Math.cos(Math.PI * (ld / lb.rad)));
+            const v = Math.pow(bell, 0.82) * lb.mul;
+            // Smooth max keeps ridges & saddles organic instead of hard seams
+            lobeH = Math.max(lobeH, v) + Math.min(lobeH, v) * 0.14;
+          }
+        }
+        if (lobeH <= 0.01) continue;
+        lobeH = Math.min(1.08, lobeH);
         const i = idx(x, y);
-        const bell = 0.5 * (1 + Math.cos(Math.PI * (d / 6.8)));
-        const n = fbm(x * 0.24, y * 0.24, seed + 911, 2);
-        const targetH = 2.4 + bell * (4.6 + 1.6 * n);
+        const n = fbm(wx * 0.22, wy * 0.22, seed + 911, 2);
+        const targetH = 2.4 + lobeH * (4.3 + 1.8 * n);
         if (targetH > elevation[i]) {
           elevation[i] = Math.round(targetH * 10) / 10;
+          if (isWaterTerrain(terrain[i])) {
+            terrain[i] = elevation[i] >= 5.9 ? TERRAIN.MOUNTAIN : TERRAIN.GRASS;
+          }
         }
       }
     }
@@ -345,17 +378,49 @@ export function createMap(scenario) {
   raiseRichMountainDome(playerStart, 1, -1);
   if (hasAI) raiseRichMountainDome(aiStart, -1, 1);
 
-  // Smooth land elevations (2 gentle 6-neighbor passes + 2 slope-clamp relaxation passes)
-  // so hills are silky Settlers-2 rolling domes with zero cliff spikes or folded north slopes!
+  // Add 6 deterministic rolling grassy hill knolls & sunken lush valley basins for lively height variation!
+  const hillKnolls = [];
+  for (let k = 0; k < 6; k++) {
+    const isBasin = k >= 4;
+    const kx = Math.round(width * (0.16 + hash2D(k + 11, seed % 97, seed + 411) * 0.68));
+    const ky = Math.round(height * (0.16 + hash2D(seed % 89, k + 23, seed + 419) * 0.68));
+    if (gridDist(kx, ky, playerStart.x, playerStart.y) < 5.6) continue;
+    if (hasAI && gridDist(kx, ky, aiStart.x, aiStart.y) < 5.6) continue;
+    const rad = isBasin ? (5.2 + (k % 2) * 1.4) : (5.0 + (k % 3) * 1.1);
+    const delta = isBasin ? -(0.9 + (k % 2) * 0.3) : (1.6 + (k % 3) * 0.45);
+    hillKnolls.push({ kx, ky, rad, delta, isBasin });
+  }
+  for (const kn of hillKnolls) {
+    const rCeil = Math.ceil(kn.rad);
+    for (let dy = -rCeil; dy <= rCeil; dy++) {
+      for (let dx = -rCeil; dx <= rCeil; dx++) {
+        const x = kn.kx + dx;
+        const y = kn.ky + dy;
+        if (x < 2 || y < 2 || x >= width - 2 || y >= height - 2) continue;
+        if (gridDist(x, y, playerStart.x, playerStart.y) < 5.4) continue;
+        if (hasAI && gridDist(x, y, aiStart.x, aiStart.y) < 5.4) continue;
+        const i = idx(x, y);
+        if (isWaterTerrain(terrain[i]) || elevation[i] < 1.0) continue;
+        const d = gridDist(x, y, kn.kx, kn.ky);
+        if (d >= kn.rad) continue;
+        const bell = 0.5 * (1 + Math.cos(Math.PI * (d / kn.rad)));
+        const nextE = elevation[i] + bell * kn.delta;
+        elevation[i] = Math.round(Math.max(kn.isBasin ? 1.15 : 1.0, Math.min(12.8, nextE)) * 10) / 10;
+      }
+    }
+  }
+
+  // Smooth land elevations (1 gentle 6-neighbor pass + 2 slope-clamp relaxation passes)
+  // so hills keep crisp multi-level relief while staying smooth and buildable!
   const tempElev = new Float32Array(elevation);
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 1; pass++) {
     for (let y = 2; y < height - 2; y++) {
       for (let x = 2; x < width - 2; x++) {
         const i = idx(x, y);
         if (isWaterTerrain(terrain[i])) continue;
         const nbs = getNeighbors(x, y, width, height);
-        let sum = tempElev[i] * 2.5;
-        let cnt = 2.5;
+        let sum = tempElev[i] * 3.0;
+        let cnt = 3.0;
         for (const nb of nbs) {
           sum += tempElev[idx(nb.x, nb.y)];
           cnt++;
@@ -365,7 +430,7 @@ export function createMap(scenario) {
     }
     tempElev.set(elevation);
   }
-  const MAX_LAND_STEP = 1.05;
+  const MAX_LAND_STEP = 1.14;
   for (let pass = 0; pass < 2; pass++) {
     for (let y = 2; y < height - 2; y++) {
       for (let x = 2; x < width - 2; x++) {
@@ -394,17 +459,17 @@ export function createMap(scenario) {
     if (elevation[i] > 0) elevation[i] = Math.round(elevation[i] * 10) / 10;
   }
 
-  // Re-clamp starting HQ plateau flat & lush with smooth feathered slope into surrounding hills
+  // Re-clamp starting HQ plateau flat & lush with tighter feathered slope into surrounding hills
   for (const start of [playerStart, aiStart]) {
-    for (let y = Math.max(3, start.y - 8); y <= Math.min(height - 4, start.y + 8); y++) {
-      for (let x = Math.max(3, start.x - 8); x <= Math.min(width - 4, start.x + 8); x++) {
+    for (let y = Math.max(3, start.y - 6); y <= Math.min(height - 4, start.y + 6); y++) {
+      for (let x = Math.max(3, start.x - 6); x <= Math.min(width - 4, start.x + 6); x++) {
         const d = gridDist(x, y, start.x, start.y);
         const i = idx(x, y);
-        if (d <= 3.6) {
+        if (d <= 2.8) {
           elevation[i] = 2.5;
           terrain[i] = TERRAIN.MEADOW;
-        } else if (d <= 7.2 && !isWaterTerrain(terrain[i])) {
-          const blend = smoothstep(1 - (d - 3.6) / 3.6);
+        } else if (d <= 5.0 && !isWaterTerrain(terrain[i])) {
+          const blend = smoothstep(1 - (d - 2.8) / 2.2);
           elevation[i] = Math.round((elevation[i] * (1 - blend) + 2.5 * blend) * 10) / 10;
         }
       }
@@ -417,16 +482,16 @@ export function createMap(scenario) {
       for (let x = 1; x < width - 1; x++) {
         const i = idx(x, y);
         if (isWaterTerrain(terrain[i])) continue;
-        if (gridDist(x, y, playerStart.x, playerStart.y) <= 3.2) continue;
-        if (hasAI && gridDist(x, y, aiStart.x, aiStart.y) <= 3.2) continue;
+        if (gridDist(x, y, playerStart.x, playerStart.y) <= 2.8) continue;
+        if (hasAI && gridDist(x, y, aiStart.x, aiStart.y) <= 2.8) continue;
         for (const nb of getNeighbors(x, y, width, height)) {
           const ni = idx(nb.x, nb.y);
           if (isWaterTerrain(terrain[ni])) continue;
           const diff = elevation[i] - elevation[ni];
-          if (Math.abs(diff) > 1.05) {
-            const adjust = (Math.abs(diff) - 1.05) * 0.5;
-            const nbLocked = gridDist(nb.x, nb.y, playerStart.x, playerStart.y) <= 3.2 ||
-              (hasAI && gridDist(nb.x, nb.y, aiStart.x, aiStart.y) <= 3.2);
+          if (Math.abs(diff) > MAX_LAND_STEP) {
+            const adjust = (Math.abs(diff) - MAX_LAND_STEP) * 0.5;
+            const nbLocked = gridDist(nb.x, nb.y, playerStart.x, playerStart.y) <= 2.8 ||
+              (hasAI && gridDist(nb.x, nb.y, aiStart.x, aiStart.y) <= 2.8);
             if (nbLocked) {
               elevation[i] += diff > 0 ? -adjust * 2 : adjust * 2;
             } else if (diff > 0) {
@@ -440,6 +505,40 @@ export function createMap(scenario) {
         }
       }
     }
+  }
+  // Safety convergence pass relaxing only steep cliffs (> 1.30) without reshaping gentle meadows
+  const HARD_MAX_LAND_STEP = 1.30;
+  for (let pass = 0; pass < 16; pass++) {
+    let changed = false;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = idx(x, y);
+        if (isWaterTerrain(terrain[i])) continue;
+        if (gridDist(x, y, playerStart.x, playerStart.y) <= 2.8) continue;
+        if (hasAI && gridDist(x, y, aiStart.x, aiStart.y) <= 2.8) continue;
+        for (const nb of getNeighbors(x, y, width, height)) {
+          const ni = idx(nb.x, nb.y);
+          if (isWaterTerrain(terrain[ni])) continue;
+          const diff = elevation[i] - elevation[ni];
+          if (Math.abs(diff) > HARD_MAX_LAND_STEP) {
+            const adjust = (Math.abs(diff) - HARD_MAX_LAND_STEP) * 0.5;
+            const nbLocked = gridDist(nb.x, nb.y, playerStart.x, playerStart.y) <= 2.8 ||
+              (hasAI && gridDist(nb.x, nb.y, aiStart.x, aiStart.y) <= 2.8);
+            if (nbLocked) {
+              elevation[i] += diff > 0 ? -adjust * 2 : adjust * 2;
+            } else if (diff > 0) {
+              elevation[i] -= adjust;
+              elevation[ni] += adjust;
+            } else {
+              elevation[i] += adjust;
+              elevation[ni] -= adjust;
+            }
+            changed = true;
+          }
+        }
+      }
+    }
+    if (!changed) break;
   }
 
   // Re-assign alpine elevation biomes from final smoothed land elevations so rock/snow borders match 3D slopes!
@@ -805,6 +904,25 @@ export function createMap(scenario) {
       } else if (r < 0.276) {
         objectType[i] = OBJECT_TYPE.BONES;
         objectStage[i] = 1;
+      }
+    }
+  }
+
+  // Open-meadow white-bark birch groves: bright graceful birch clusters along forest edges & hill slopes!
+  for (let y = 3; y < height - 3; y++) {
+    for (let x = 3; x < width - 3; x++) {
+      const i = idx(x, y);
+      if (objectType[i] !== OBJECT_TYPE.NONE) continue;
+      if (isMountainOrRim(x, y)) continue;
+      const t = terrain[i];
+      if (t !== TERRAIN.GRASS && t !== TERRAIN.MEADOW && t !== TERRAIN.HIGHLAND) continue;
+      if (gridDist(x, y, playerStart.x, playerStart.y) < 5.0) continue;
+      if (hasAI && gridDist(x, y, aiStart.x, aiStart.y) < 5.0) continue;
+      const forestVal = fbm(x * 0.088, y * 0.088, seed + 2203, 3);
+      const birchPatch = fbm(x * 0.14 + 9.2, y * 0.14 - 4.7, seed + 3313, 2);
+      if (forestVal > 0.34 && forestVal <= 0.54 && birchPatch > 0.62 && rng() < 0.24) {
+        objectType[i] = OBJECT_TYPE.TREE_BIRCH;
+        objectStage[i] = 3;
       }
     }
   }

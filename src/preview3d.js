@@ -10,11 +10,13 @@ import {
   buildNatureInstanced,
   createBuildingMesh3D,
   createFlagMesh3D,
+  createSettlerMesh3D,
   populateNatureMeshes,
   preloadBuildingSprites,
   preloadTreeGlbs,
   reloadBuildingSprite,
   tryLoadGlb,
+  tryLoadSkinnedGlb,
   updateFlagWindTime,
   updateTreeWindTime,
 } from './models3d.js';
@@ -66,20 +68,31 @@ function buildPreviewMap() {
   const objectStage = new Uint8Array(size);
   const signMineral = new Uint8Array(size);
 
-  // Subtle natural meadow patches
+  // Natural multi-level hills & gentle valley dips framing HQ's flat center courtyard
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = idx(x, y);
       if ((x + y * 3) % 5 === 0) terrain[i] = TERRAIN.MEADOW;
       const dist = Math.hypot(x - 10, y - 10);
-      if (dist > 7.5) elevation[i] = 1.6 + (dist - 7.5) * 0.06;
+      let e = 1.6;
+      if (dist > 4.2) {
+        const t = Math.min(1, (dist - 4.2) / 4.2);
+        const s = t * t * (3 - 2 * t);
+        // Raised breezy hill knoll rear-left & rear-right, gentle dip bottom-left
+        const knollL = Math.max(0, 1 - Math.hypot(x - 4, y - 6) / 6.2);
+        const knollR = Math.max(0, 1 - Math.hypot(x - 16, y - 7) / 6.5);
+        const dipBL  = Math.max(0, 1 - Math.hypot(x - 5, y - 16) / 5.5);
+        e += s * ((knollL * knollL) * 1.45 + (knollR * knollR) * 1.75 - (dipBL * dipBL) * 0.55);
+      }
+      elevation[i] = Math.max(1.1, e);
     }
   }
 
-  // Tasteful framing trees & 2 cartoon granite rocks well outside center building footprint
+  // Framing pine, new scalloped oak, white-bark birch, vibrant autumn trees, varied bushes & rock outcrops
   const props = [
     [5, 7, OBJECT_TYPE.TREE_OAK, 3],
     [6, 6, OBJECT_TYPE.TREE_PINE, 3],
+    [4, 8, OBJECT_TYPE.TREE_BIRCH, 3],
     [5, 9, OBJECT_TYPE.TREE_AUTUMN, 3],
     [15, 8, OBJECT_TYPE.TREE_OAK, 3],
     [15, 10, OBJECT_TYPE.TREE_BIRCH, 3],
@@ -89,9 +102,15 @@ function buildPreviewMap() {
     [6, 14, OBJECT_TYPE.TREE_PINE, 3],
     [8, 5, OBJECT_TYPE.BUSH, 2],
     [14, 6, OBJECT_TYPE.BUSH, 2],
-    [6, 11, OBJECT_TYPE.GRANITE, 3],
-    [5, 11, OBJECT_TYPE.GRANITE, 2],
-    [14, 7, OBJECT_TYPE.GRANITE, 2],
+    [7, 9, OBJECT_TYPE.BUSH, 2],
+    [13, 9, OBJECT_TYPE.BUSH, 2],
+    [8, 12, OBJECT_TYPE.FERNS, 1],
+    [6, 11, OBJECT_TYPE.GRANITE, 4],
+    [5, 11, OBJECT_TYPE.GRANITE, 3],
+    [5, 12, OBJECT_TYPE.GRANITE, 2],
+    [7, 11, OBJECT_TYPE.GRANITE, 1],
+    [14, 7, OBJECT_TYPE.GRANITE, 3],
+    [15, 7, OBJECT_TYPE.GRANITE, 2],
   ];
   for (const [x, y, t, st] of props) {
     const i = idx(x, y);
@@ -147,6 +166,7 @@ let terrainPack = null;
 let natureGroup = null;
 let buildingGroup = null;
 let flagGroup = null;
+let demoWorkerGroup = null;
 let yardsGroup = null;
 let roadsGroup = null;
 
@@ -173,8 +193,22 @@ const sliders = {
 
 function makeState() {
   const buildings = new Map([[1, { id: 1, type: currentType, x: BLD_X, y: BLD_Y, flagId: 1, faction: 0, state: 'active', progress: 1 }]]);
-  const flags = new Map([[1, { id: 1, x: FLAG_X, y: FLAG_Y, buildingId: 1, faction: 0, roads: new Set() }]]);
-  return { map, buildings, flags, roads: new Map() };
+  const flags = new Map([[1, { id: 1, x: FLAG_X, y: FLAG_Y, buildingId: 1, faction: 0, roads: new Set([1]) }]]);
+  const roads = new Map([[1, {
+    id: 1,
+    flagA: 1,
+    flagB: 2,
+    isUpgraded: false,
+    path: [
+      { x: FLAG_X, y: FLAG_Y },
+      { x: FLAG_X + 0.55, y: FLAG_Y + 0.85 },
+      { x: FLAG_X + 1.15, y: FLAG_Y + 1.75 },
+      { x: FLAG_X + 1.85, y: FLAG_Y + 2.85 },
+      { x: FLAG_X + 2.85, y: FLAG_Y + 4.85 },
+      { x: FLAG_X + 3.65, y: FLAG_Y + 6.85 },
+    ],
+  }]]);
+  return { map, buildings, flags, roads };
 }
 
 function disposeGroup(g) {
@@ -232,8 +266,8 @@ async function rebuildBuilding(type) {
   syncSliders(yardOverrides[type]);
 
   if (!BUILDING_SPRITE_SPECS[type] && BUILDING_MODEL_SPECS[type]) {
-    const [file, h, opts] = BUILDING_MODEL_SPECS[type];
-    await tryLoadGlb(file, h, opts);
+    const spec = BUILDING_MODEL_SPECS[type];
+    await tryLoadGlb(type, spec.height, spec);
   }
 
   if (buildingGroup) scene.remove(buildingGroup);
@@ -249,6 +283,23 @@ async function rebuildBuilding(type) {
   flagGroup.position.set(fp.x, fp.y, fp.z);
   flagGroup.visible = chkFlag.checked;
   scene.add(flagGroup);
+
+  if (demoWorkerGroup) {
+    scene.remove(demoWorkerGroup);
+    demoWorkerGroup = null;
+  }
+  if (type === 'sawmill') {
+    await tryLoadSkinnedGlb('villager', 0.82);
+    demoWorkerGroup = createSettlerMesh3D({ id: 99, role: 'carpenter', faction: 0, gender: 'male' });
+    demoWorkerGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 2; });
+    const wx = bp.x - 1.32;
+    const wz = bp.z + 1.54;
+    demoWorkerGroup.position.set(wx, bp.y + 0.16, wz);
+    demoWorkerGroup.rotation.y = Math.atan2((bp.x - 1.92) - wx, (bp.z + 1.08) - wz);
+    if (demoWorkerGroup.userData.setToolVisible) demoWorkerGroup.userData.setToolVisible(true);
+    if (demoWorkerGroup.userData.setAnim) demoWorkerGroup.userData.setAnim('Saw', 1.70);
+    scene.add(demoWorkerGroup);
+  }
 
   rebuildYardsAndRoad();
 }
@@ -348,6 +399,9 @@ window.addEventListener('resize', () => {
     preloadBuildingSprites(),
     preloadTreeGlbs(),
   ]);
+  if (BUILDING_SPRITE_SPECS[initBuilding]) {
+    await reloadBuildingSprite(initBuilding);
+  }
 
   terrainPack = buildTerrain3D(map);
   if (terrainPack.fogUniforms) terrainPack.fogUniforms.uFogEnabled.value = 0.0;
@@ -365,10 +419,23 @@ window.addEventListener('resize', () => {
   statusEl.textContent = `Ready in ${ms}ms`;
 
   const clock = new THREE.Clock();
+  let t = 0;
   const loop = () => {
-    const t = clock.getElapsedTime();
+    const dt = Math.min(0.05, clock.getDelta());
+    t += dt;
     updateFlagWindTime(t);
     updateTreeWindTime(t);
+    if (buildingGroup?.userData?.sails) {
+      const axis = buildingGroup.userData.sailsAxis || 'z';
+      buildingGroup.userData.sails.rotation[axis] -= 1.25 * dt;
+    }
+    if (buildingGroup?.userData?.updateSawing) {
+      const prog = (t % 3.8) / 3.8;
+      buildingGroup.userData.updateSawing(true, prog, t);
+    }
+    if (demoWorkerGroup?.userData?.mixer) {
+      demoWorkerGroup.userData.mixer.update(dt);
+    }
     if (terrainPack?.terrainMesh?.material?.userData?.uWindTime) {
       terrainPack.terrainMesh.material.userData.uWindTime.value = t;
     }

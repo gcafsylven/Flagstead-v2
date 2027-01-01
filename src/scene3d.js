@@ -1,6 +1,6 @@
 // Flagstead 3D (v2) — Three.js Scene Orchestrator, Camera Controls & Interactive Raycasting.
 import * as THREE from 'three';
-import { BUILDING_DEFS, FACTION, SITE_TYPE } from './constants.js';
+import { BUILDING_DEFS, FACTION, OBJECT_TYPE, SITE_TYPE } from './constants.js';
 import { hasMatchingMineSign } from './mapGen.js';
 import { diagnoseRoadFailure, findRoadPath } from './pathfinding.js';
 import { buildRoad, callGeologist, callScout, clearToolQueue, demolishBuilding, enqueueToolOrder, findHQ, launchAttack, placeBuilding, placeFlag, removeFlag, removeRoad, setBuildingTargetSoldiers, toggleBuildingGold, toggleBuildingPause } from './simulation.js';
@@ -83,6 +83,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
   let lastRoadHash = -1;
   let lastBorderHash = -1;
   let lastNatureHash = -1;
+  let lastGraniteHash = -1;
   let lastFogHash = -1;
   let fishTiles = [];
 
@@ -93,14 +94,15 @@ export function createScene3D(container, initialState, callbacks = {}) {
   // Visually verified exact Blender chimney-opening coordinates (normalized post-scale/rot local coords!)
   const BUILDING_CHIMNEY_OFFSETS = {
     headquarters:   { x:  0.65, y: 5.05, z:  0.90, dark: false },
-    woodcutter:     { x: -0.51, y: 2.57, z: -0.42, dark: false },
-    forester:       { x:  0.21, y: 2.20, z: -0.58, dark: false },
-    quarry:         { x:  0.57, y: 2.32, z: -0.82, dark: false },
+    woodcutter:     { x: -0.66, y: 4.37, z: 1.70, dark: false },
+    forester:       { x: -0.63, y: 4.79, z: 1.80, dark: false },
+    hunter:         { x: -0.68, y: 4.17, z: 1.46, dark: false },
+    quarry:         { x:  0.14, y: 3.59, z: 1.74, dark: false },
     well:           { x: -0.77, y: 2.34, z: -1.02, dark: false },
     fishery:        { x:  0.90, y: 2.41, z: -0.49, dark: false },
     barbecue:       { x:  0.15, y: 3.04, z: -0.58, dark: false },
     house:          { x: -0.60, y: 2.43, z: -0.37, dark: false },
-    sawmill:        { x:  1.08, y: 2.95, z: -0.58, dark: false },
+    sawmill:        { x: -0.75, y: 4.89, z: 2.04, dark: false },
     bakery:         { x:  1.06, y: 2.89, z: -0.54, dark: false },
     brewery:        { x:  1.09, y: 2.90, z: -0.47, dark: false },
     slaughterhouse: { x:  1.14, y: 2.94, z: -0.58, dark: false },
@@ -356,6 +358,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     lastRoadHash = -1;
     lastBorderHash = -1;
     lastNatureHash = computeNatureHash();
+    lastGraniteHash = computeGraniteHash();
     fishTiles = [];
     if (state.map.fishAmount) {
       for (let y = 0; y < state.map.height; y++) {
@@ -382,6 +385,18 @@ export function createScene3D(container, initialState, callbacks = {}) {
     let h = getLoadedTreeMask();
     for (let i = 0; i < ot.length; i++) {
       h = (Math.imul(h, 31) + ot[i] * 7 + os[i] * 3 + (sm ? sm[i] * 13 + ss[i] * 5 : 0)) | 0;
+    }
+    return h;
+  }
+
+  function computeGraniteHash() {
+    const ot = state.map.objectType;
+    const os = state.map.objectStage;
+    let h = 0;
+    for (let i = 0; i < ot.length; i++) {
+      if (ot[i] === OBJECT_TYPE.GRANITE) {
+        h = (Math.imul(h, 31) + i * 7 + (os[i] || 0) * 13) | 0;
+      }
     }
     return h;
   }
@@ -742,6 +757,12 @@ export function createScene3D(container, initialState, callbacks = {}) {
           rec.group.userData.wellBucket.position.y = baseY + lift;
         }
       }
+      if (rec.group.userData.updateSawing) {
+        const carp = bld.workerId ? state.settlers.get(bld.workerId) : null;
+        const isSawingNow = !!(carp && carp.workSub === 'saw' && carp.state === 'outdoor_working' && bld.state === 'active' && !bld.paused);
+        const sawProg = isSawingNow ? Math.max(0, Math.min(1, 1 - (carp.actionTimer || 0) / 3.8)) : 0;
+        rec.group.userData.updateSawing(isSawingNow, sawProg, time);
+      }
       if (rec.group.userData.sawhorseLog) {
         rec.group.userData.sawhorseLog.visible = bld.state === 'active' && !bld.paused && !!bld.isWorking;
       }
@@ -1005,6 +1026,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
         if (mesh) scene.remove(mesh);
         mesh = createSettlerMesh3D(s);
         mesh.userData.isFemale = wantFemale;
+        mesh.traverse((c) => { if (c.isMesh) c.renderOrder = 2; });
         scene.add(mesh);
         settlerMeshes.set(id, mesh);
       }
@@ -1044,11 +1066,19 @@ export function createScene3D(container, initialState, callbacks = {}) {
         const hb = state.buildings.get(s.homeBuildingId);
         if (hb) {
           const hp = gridTo3D(map, hb.x, hb.y);
-          // Stand on the LEFT side of the sawmill's real sawbench in full side profile facing the log!
-          wx = hp.x - 1.28;
-          wz = hp.z + 2.02;
-          wy = sampleHeight3D(map, wx, wz);
-          forcedYaw = Math.atan2((hp.x - 0.72) - wx, (hp.z + 1.76) - wz);
+          // Stand squarely on the open wooden terrace planks in front-right of the 3D sawbench facing the log!
+          wx = hp.x - 1.32;
+          wz = hp.z + 1.54;
+          wy = sampleHeight3D(map, wx, wz) + 0.16;
+          forcedYaw = Math.atan2((hp.x - 1.92) - wx, (hp.z + 1.08) - wz);
+        }
+      } else if (s.workSub === 'saw' && (s.state === 'outdoor_going' || s.state === 'outdoor_returning') && s.homeBuildingId) {
+        const hb = state.buildings.get(s.homeBuildingId);
+        if (hb) {
+          const hp = gridTo3D(map, hb.x, hb.y);
+          if (wx - hp.x < -0.55 && wz - hp.z > 0.50) {
+            wy = sampleHeight3D(map, wx, wz) + 0.14;
+          }
         }
       } else if (s.workSub === 'draw_water' && s.state === 'outdoor_working' && s.homeBuildingId) {
         const hb = state.buildings.get(s.homeBuildingId);
@@ -1112,7 +1142,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
         // Match full 1-second gait stride (2 steps ≈ 0.88 world units at new smaller scale!) 1:1 with real ground speed!
         const walkRate = Math.max(0.85, Math.min(4.5, (mesh.userData.smoothSpeed || 3.4) / 0.88));
         const carryRate = Math.max(0.80, Math.min(4.5, (mesh.userData.smoothSpeed || 3.0) / 0.80));
-        const rate = animName === 'Saw' ? 1.55 : animName === 'Fish' ? 0.90 : animName === 'Dig' ? 1.15 : animName === 'Work' ? 1.15 : animName === 'Carry' ? carryRate : animName === 'Walk' ? walkRate : 0.85;
+        const rate = animName === 'Saw' ? 1.70 : animName === 'Fish' ? 0.90 : animName === 'Dig' ? 1.15 : animName === 'Work' ? 1.15 : animName === 'Carry' ? carryRate : animName === 'Walk' ? walkRate : 0.85;
         mesh.userData.setAnim(animName, rate);
         if (mesh.userData.setToolVisible) {
           mesh.userData.setToolVisible(!s.carrying);
@@ -1296,6 +1326,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
       natureGroup = populateNatureMeshes(state.map, buckets, gridTo3D);
       scene.add(natureGroup);
       lastNatureHash = nh;
+      const gh = computeGraniteHash();
+      if (gh !== lastGraniteHash) {
+        if (terrainPack?.updateWearTexture) terrainPack.updateWearTexture(state);
+        lastGraniteHash = gh;
+      }
     }
   }
 
