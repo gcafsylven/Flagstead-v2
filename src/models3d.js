@@ -101,7 +101,6 @@ export const BUILDING_SPRITE_SPECS = {
     aoOffsetZ: -0.60,
     rooftopFlags: [
       { u: 541.5 / 953, v:  92 / 1024, scale: 1.06 }, // central clock tower
-      { u: 300.5 / 953, v: 222 / 1024, scale: 0.92 }, // upper-left turret
       { u:  89.2 / 953, v: 430 / 1024, scale: 0.92 }, // far-left corner tower
       { u: 854.5 / 953, v: 466 / 1024, scale: 0.92 }, // far-right corner tower
       { u: 331.0 / 953, v: 621 / 1024, scale: 0.90 }, // front-bottom corner tower
