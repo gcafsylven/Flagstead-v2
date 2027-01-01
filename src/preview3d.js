@@ -197,6 +197,8 @@ function rebuildYardsAndRoad() {
   disposeGroup(yardsGroup);
   disposeGroup(roadsGroup);
   const st = makeState();
+  if (terrainPack?.wearUniforms) terrainPack.wearUniforms.uWearEnabled.value = chkYard.checked ? 1.0 : 0.0;
+  if (terrainPack?.updateWearTexture) terrainPack.updateWearTexture(st, { yardOverrides });
   if (chkYard.checked) {
     yardsGroup = buildBuildingYardsMesh(st, {
       yardOverrides,

@@ -212,6 +212,139 @@ export function buildTerrain3D(map) {
     uFogTime: { value: 0.0 },
   };
 
+  // World-space building wear splat texture (R = trodden soil wear, G = soft foundation contact AO).
+  // flipY = false so canvas (0..1, 0..1) maps 1:1 with fuv = (worldPos.xz / uFogMapSize) + 0.5!
+  const wearCanvas = document.createElement('canvas');
+  wearCanvas.width = 512;
+  wearCanvas.height = 512;
+  const wearCtx = wearCanvas.getContext('2d');
+  wearCtx.fillStyle = '#000000';
+  wearCtx.fillRect(0, 0, 512, 512);
+  const wearTex = new THREE.CanvasTexture(wearCanvas);
+  wearTex.flipY = false;
+  wearTex.magFilter = THREE.LinearFilter;
+  wearTex.minFilter = THREE.LinearFilter;
+  wearTex.wrapS = THREE.ClampToEdgeWrapping;
+  wearTex.wrapT = THREE.ClampToEdgeWrapping;
+  wearTex.needsUpdate = true;
+
+  const wearUniforms = {
+    uWearTex: { value: wearTex },
+    uWearEnabled: { value: 1.0 },
+  };
+
+  function updateWearTexture(state, opts = {}) {
+    if (!state?.buildings) return;
+    wearCtx.globalCompositeOperation = 'source-over';
+    wearCtx.fillStyle = '#000000';
+    wearCtx.fillRect(0, 0, 512, 512);
+    wearCtx.globalCompositeOperation = 'lighter';
+
+    const wxToU = (wx) => ((wx / worldW) + 0.5) * 512;
+    const wzToV = (wz) => ((wz / worldD) + 0.5) * 512;
+    const pxPerX = 512 / worldW;
+    const pxPerZ = 512 / worldD;
+
+    const drawWearBlob = (wx, wz, rxW, rzW, rot, rAlpha, gAlpha) => {
+      const cx = wxToU(wx);
+      const cz = wzToV(wz);
+      const rx = rxW * pxPerX;
+      const rz = rzW * pxPerZ;
+      if (rAlpha > 0.005) {
+        wearCtx.save();
+        wearCtx.translate(cx, cz);
+        wearCtx.rotate(rot);
+        wearCtx.scale(rx, rz);
+        const grad = wearCtx.createRadialGradient(0, 0, 0.14, 0, 0, 1.0);
+        grad.addColorStop(0.0, `rgba(255, 0, 0, ${rAlpha})`);
+        grad.addColorStop(0.46, `rgba(255, 0, 0, ${rAlpha * 0.88})`);
+        grad.addColorStop(0.76, `rgba(255, 0, 0, ${rAlpha * 0.42})`);
+        grad.addColorStop(1.0, 'rgba(255, 0, 0, 0.0)');
+        wearCtx.fillStyle = grad;
+        wearCtx.beginPath();
+        wearCtx.arc(0, 0, 1.0, 0, Math.PI * 2);
+        wearCtx.fill();
+        wearCtx.restore();
+      }
+      if (gAlpha > 0.005) {
+        wearCtx.save();
+        wearCtx.translate(cx, cz);
+        wearCtx.rotate(rot);
+        wearCtx.scale(rx * 0.82, rz * 0.78);
+        const grad = wearCtx.createRadialGradient(0, 0, 0.10, 0, 0, 1.0);
+        grad.addColorStop(0.0, `rgba(0, 255, 0, ${gAlpha})`);
+        grad.addColorStop(0.55, `rgba(0, 255, 0, ${gAlpha * 0.56})`);
+        grad.addColorStop(1.0, 'rgba(0, 255, 0, 0.0)');
+        wearCtx.fillStyle = grad;
+        wearCtx.beginPath();
+        wearCtx.arc(0, 0, 1.0, 0, Math.PI * 2);
+        wearCtx.fill();
+        wearCtx.restore();
+      }
+    };
+
+    const drawWearSquare = (wx, wz, hwW, hdW, rot, rAlpha, gAlpha) => {
+      const cx = wxToU(wx);
+      const cz = wzToV(wz);
+      const hw = hwW * pxPerX;
+      const hd = hdW * pxPerZ;
+      const drawLayer = (ch, alpha, sx, sy, blurPx) => {
+        if (alpha <= 0.005) return;
+        wearCtx.save();
+        wearCtx.translate(cx, cz);
+        wearCtx.rotate(rot);
+        wearCtx.filter = blurPx > 0 ? `blur(${blurPx}px)` : 'none';
+        wearCtx.fillStyle = ch === 'r' ? `rgba(255, 0, 0, ${alpha})` : `rgba(0, 255, 0, ${alpha})`;
+        const w = hw * 2 * sx;
+        const h = hd * 2 * sy;
+        wearCtx.beginPath();
+        wearCtx.roundRect(-w * 0.5, -h * 0.5, w, h, Math.min(w, h) * 0.20);
+        wearCtx.fill();
+        wearCtx.restore();
+      };
+      const baseBlur = Math.max(4, (hw + hd) * 0.16);
+      drawLayer('r', rAlpha * 0.52, 1.18, 1.14, baseBlur * 1.15);
+      drawLayer('r', rAlpha * 0.72, 0.94, 0.92, baseBlur * 0.65);
+      drawLayer('r', rAlpha * 0.85, 0.72, 0.70, baseBlur * 0.35);
+      drawLayer('g', gAlpha * 0.85, 0.78, 0.74, baseBlur * 0.75);
+    };
+
+    for (const bld of state.buildings.values()) {
+      const def = BUILDING_DEFS[bld.type];
+      const basePreset = YARD_OFFSETS[bld.type];
+      const override = opts.yardOverrides?.[bld.type];
+      const preset = (basePreset || override) ? { ...basePreset, ...override } : null;
+      const radius = preset?.radius ?? (
+        def?.size === SITE_TYPE.LARGE ? 2.75
+          : def?.size === SITE_TYPE.MEDIUM ? 2.28
+            : def?.size === SITE_TYPE.MINE ? 2.08
+              : 1.92
+      );
+      const back = preset?.back || 0;
+      const side = preset?.side || 0;
+      const scaleX = preset?.scaleX || 1;
+      const scaleZ = preset?.scaleZ || 1;
+      const rot = preset?.rot || 0;
+
+      const base = gridTo3D(map, bld.x, bld.y);
+      const cx = base.x + (-0.5 * back + 0.866 * side);
+      const cz = base.z + (-0.866 * back - 0.5 * side);
+
+      drawWearSquare(cx, cz, radius * 0.95 * scaleX, radius * 0.84 * scaleZ, rot, 0.95, 0.78);
+
+      // Extra organic dirt pockets around HQ's left crates/barrels, front wall, and right tile pile
+      if (bld.type === 'headquarters') {
+        drawWearBlob(base.x - 2.65, base.z - 0.10, 1.85, 1.35, rot, 0.62, 0.55); // left crates/barrels
+        drawWearBlob(base.x - 0.85, base.z + 0.55, 1.80, 1.05, rot, 0.56, 0.52); // front-left tower/barrels
+        drawWearBlob(base.x + 1.05, base.z + 0.05, 1.75, 1.15, rot, 0.58, 0.48); // right wall tile pile
+        drawWearBlob(base.x + 0.32, base.z + 0.92, 1.25, 0.88, rot, 0.48, 0.25); // gate threshold apron (stops before flag!)
+      }
+    }
+
+    wearCtx.globalCompositeOperation = 'source-over';
+    wearTex.needsUpdate = true;
+  }
+
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.95,
@@ -223,6 +356,8 @@ export function buildTerrain3D(map) {
     shader.uniforms.uFogTex = fogUniforms.uFogTex;
     shader.uniforms.uFogEnabled = fogUniforms.uFogEnabled;
     shader.uniforms.uFogMapSize = fogUniforms.uFogMapSize;
+    shader.uniforms.uWearTex = wearUniforms.uWearTex;
+    shader.uniforms.uWearEnabled = wearUniforms.uWearEnabled;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -247,6 +382,8 @@ export function buildTerrain3D(map) {
         uniform sampler2D uFogTex;
         uniform float uFogEnabled;
         uniform vec2 uFogMapSize;
+        uniform sampler2D uWearTex;
+        uniform float uWearEnabled;
         varying vec3 vTerrainWorldPos;
         varying vec4 vBiomeW;
 
@@ -328,6 +465,42 @@ export function buildTerrain3D(map) {
         float bSum = max(0.001, bw.x + bw.y + bw.z + bw.w);
         bw /= bSum;
         vec3 terrainTexCol = grassCol * bw.x + sandCol * bw.y + rockCol * bw.z + snowCol * bw.w;
+
+        // Native world-space building dirt splatting (zero floating decal/doormat!)
+        vec2 wuv = clamp((vTerrainWorldPos.xz / uFogMapSize) + 0.5, 0.0, 1.0);
+        vec2 wearSample = uWearEnabled > 0.5 ? texture2D(uWearTex, wuv).rg : vec2(0.0);
+        if (wearSample.r > 0.015 || wearSample.g > 0.015) {
+          float soilFbm = tFbm(wp * 0.65 + warp * 0.55);
+          float soilGrit = tNoise(wp * 4.6) * 0.55 + tNoise(wp * 11.2) * 0.45;
+          float pebbleSpec = smoothstep(0.74, 0.90, tNoise(wp * 6.5 + vec2(3.1, -5.7)));
+          float rutNoise = smoothstep(0.40, 0.72, tFbm(wp * vec2(1.15, 2.2) + vec2(-2.4, 5.1)));
+
+          vec3 darkUmber = vec3(0.118, 0.086, 0.044);
+          vec3 warmLoam  = vec3(0.228, 0.172, 0.094);
+          vec3 drySand   = vec3(0.312, 0.246, 0.144);
+          vec3 pebbleCol = vec3(0.285, 0.272, 0.242);
+
+          vec3 soilCol = mix(darkUmber, warmLoam, smoothstep(0.22, 0.68, soilFbm));
+          soilCol = mix(soilCol, drySand, smoothstep(0.58, 0.92, soilFbm) * 0.65 + rutNoise * 0.22);
+          soilCol *= (0.86 + soilGrit * 0.28);
+          soilCol = mix(soilCol, pebbleCol, pebbleSpec * 0.68);
+
+          // Multi-frequency jagged grass-vs-dirt breakup so real meadow grass pokes naturally into the soil!
+          float edgeBreak = tFbm(wp * 1.45 + vec2(2.3, -1.7)) * 0.58 + tNoise(wp * 4.2) * 0.42;
+          float dirtMask = smoothstep(0.14, 0.60, wearSample.r * 1.18 + (edgeBreak - 0.50) * 0.60)
+                         * smoothstep(0.03, 0.14, wearSample.r);
+          float mossMask = smoothstep(0.04, 0.36, wearSample.r) * (1.0 - dirtMask) * (0.45 + 0.55 * edgeBreak);
+
+          // Trampled olive-moss transition ring before soil core
+          terrainTexCol = mix(
+            terrainTexCol,
+            mix(terrainTexCol * vec3(1.06, 0.90, 0.68), vec3(0.165, 0.172, 0.066), 0.48),
+            mossMask * 0.72
+          );
+          terrainTexCol = mix(terrainTexCol, soilCol, dirtMask * 0.94);
+          terrainTexCol *= (1.0 - wearSample.g * 0.34);
+        }
+
         diffuseColor.rgb *= terrainTexCol;
 
         if (uFogEnabled > 0.5) {
@@ -340,7 +513,7 @@ export function buildTerrain3D(map) {
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'flagstead-aquarelle-terrain-v8-fog';
+  mat.customProgramCacheKey = () => 'flagstead-aquarelle-terrain-v9-wear';
 
   const terrainMesh = new THREE.Mesh(geo, mat);
   terrainMesh.receiveShadow = true;
@@ -640,7 +813,9 @@ export function buildTerrain3D(map) {
     waterUniforms,
     fogShroudMesh,
     fogUniforms,
+    wearUniforms,
     updateFogTexture,
+    updateWearTexture,
     seaFloor,
     dispose() {
       geo.dispose();
@@ -651,6 +826,7 @@ export function buildTerrain3D(map) {
       fogShroudGeo.dispose();
       fogShroudMat.dispose();
       fogTex.dispose();
+      wearTex.dispose();
       baseGeo.dispose();
       baseMat.dispose();
     },
@@ -965,7 +1141,7 @@ function getYardTuftMaterial() {
 
 // Visual center offsets matching scaled-up BUILDING_MODEL_SPECS in models3d.js so dirt yards hug each building!
 export const YARD_OFFSETS = {
-  headquarters: { radius: 2.75, back: 1.50, side: -0.22, scaleX: 1.12, scaleZ: 0.84, rot: 0.52 },
+  headquarters: { radius: 3.15, back: 1.42, side: -0.22, scaleX: 1.16, scaleZ: 0.86, rot: 0.52 },
   fortress:     { radius: 3.15, back: 0.45, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
   farm:         { radius: 3.05, back: 0.40, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
   storehouse:   { radius: 2.75, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
@@ -976,11 +1152,13 @@ export const YARD_OFFSETS = {
 export function buildBuildingYardsMesh(state, opts = {}) {
   const group = new THREE.Group();
   const { map } = state;
-  const mat = getYardDirtMaterial();
   const showSteppingStones = opts.showSteppingStones !== false;
   const stoneTransforms = [];
+  const boulderTransforms = [];
   const tuftTransforms = [];
+  const flowerTransforms = [];
   const shrubTransforms = [];
+  const logTransforms = [];
   const seAng = Math.atan2(0.866, 0.5); // ~1.047 rad SE doorway direction
 
   for (const bld of state.buildings.values()) {
@@ -1006,32 +1184,12 @@ export function buildBuildingYardsMesh(state, opts = {}) {
     const cx = base.x + (-0.5 * back + 0.866 * side);
     const cz = base.z + (-0.866 * back - 0.5 * side);
 
-    const w = radius * 2.12 * scaleX;
-    const d = radius * 1.92 * scaleZ;
-    const geo = new THREE.PlaneGeometry(w, d, 8, 8);
-    geo.rotateX(-Math.PI / 2);
-
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const lx = pos.getX(i);
-      const lz = pos.getZ(i);
-      const vx = cx + lx * cosR - lz * sinR;
-      const vz = cz + lx * sinR + lz * cosR;
-      const vy = sampleHeight3D(map, vx, vz) + 0.044;
-      pos.setXYZ(i, vx, vy, vz);
-    }
-    geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
-    mesh.renderOrder = 0;
-    group.add(mesh);
-
     const toRotatedWorld = (lx, lz) => [
       cx + lx * cosR - lz * sinR,
       cz + lx * sinR + lz * cosR,
     ];
 
-    // Deterministic per-building ground dressing (stepping stones, perimeter tufts, corner shrubs)
+    // Deterministic per-building ground dressing (stepping stones, embedded cobbles, tufts, flowers, clutter props)
     const bHash = hashInt((bld.id || 1) * 97 + bld.x * 13 + bld.y * 29);
     const flag = state.flags.get(bld.flagId);
 
@@ -1051,59 +1209,118 @@ export function buildBuildingYardsMesh(state, opts = {}) {
         const sz = base.z + dz * t + (dx / dLen) * sideJit;
         stoneTransforms.push({
           x: sx,
-          y: sampleHeight3D(map, sx, sz) + 0.055,
+          y: sampleHeight3D(map, sx, sz) + 0.036,
           z: sz,
           ry: (((sh >>> 8) & 255) / 255) * Math.PI * 2,
-          sx: 0.32 + (((sh >>> 16) & 63) / 63) * 0.12,
+          sx: 0.34 + (((sh >>> 16) & 63) / 63) * 0.14,
           sy: 0.06,
           sz: 0.24 + (((sh >>> 22) & 63) / 63) * 0.10,
         });
       }
+      // Flanking flagstones framing HQ's front gate sill
+      if (bld.type === 'headquarters') {
+        for (const [fx, fz, fsx, fsz, fry] of [
+          [-0.22, 0.72, 0.30, 0.22, 0.4],
+          [ 0.92, 0.52, 0.28, 0.20, 1.1],
+        ]) {
+          const sx = base.x + fx;
+          const sz = base.z + fz;
+          stoneTransforms.push({
+            x: sx,
+            y: sampleHeight3D(map, sx, sz) + 0.032,
+            z: sz,
+            ry: fry,
+            sx: fsx,
+            sy: 0.055,
+            sz: fsz,
+          });
+        }
+      }
     }
 
-    // 2. 2-3 weathered corner stones tucked along side edges of the rotated square yard
-    const cornerStoneCnt = 2 + (bHash & 1);
-    for (let k = 0; k < cornerStoneCnt; k++) {
+    // 2. Clustered embedded cobblestones & weathered fieldstones around the worn dirt perimeter
+    const cobbleCnt = bld.type === 'headquarters' ? 12 : (3 + (bHash & 1));
+    for (let k = 0; k < cobbleCnt; k++) {
       const sh = hashInt(bHash + 311 + k * 71);
-      const ang = seAng + 1.15 + (k / cornerStoneCnt) * (Math.PI * 2 - 2.3) + (((sh & 255) / 255) - 0.5) * 0.35;
-      const dist = radius * (0.64 + (((sh >>> 8) & 63) / 63) * 0.20);
+      const ang = seAng + 0.85 + (k / cobbleCnt) * (Math.PI * 2 - 1.7) + (((sh & 255) / 255) - 0.5) * 0.32;
+      const dist = radius * (0.58 + (((sh >>> 8) & 63) / 63) * 0.34);
       const [sx, sz] = toRotatedWorld(Math.cos(ang) * dist * scaleX, Math.sin(ang) * dist * 0.88 * scaleZ);
       stoneTransforms.push({
         x: sx,
-        y: sampleHeight3D(map, sx, sz) + 0.052,
+        y: sampleHeight3D(map, sx, sz) + 0.024,
         z: sz,
         ry: (((sh >>> 12) & 255) / 255) * Math.PI * 2,
-        sx: 0.26 + (((sh >>> 4) & 63) / 63) * 0.14,
-        sy: 0.065,
-        sz: 0.20 + (((sh >>> 18) & 63) / 63) * 0.12,
+        sx: 0.18 + (((sh >>> 4) & 63) / 63) * 0.22,
+        sy: 0.075 + (((sh >>> 20) & 31) / 31) * 0.04,
+        sz: 0.14 + (((sh >>> 18) & 63) / 63) * 0.16,
       });
     }
 
-    // 3. 7-11 dainty perimeter grass tufts around the outer square dirt-to-grass rim (avoiding ±0.55 rad SE doorway!)
-    const tuftCnt = 7 + (bHash % 5);
+    // Extra embedded rounded fieldstones hugging HQ's outer left/front/right dirt edges
+    if (bld.type === 'headquarters') {
+      for (const [ox, oz, sVal, ry] of [
+        [-3.55,  0.42, 0.22, 0.5],
+        [-3.18,  0.78, 0.15, 1.3],
+        [-1.35,  1.26, 0.16, 2.1],
+        [ 1.65,  0.78, 0.20, 0.8],
+        [ 2.12,  0.48, 0.14, 1.7],
+        [ 2.45, -0.55, 0.24, 0.2],
+        [-3.45, -1.35, 0.26, 2.6],
+      ]) {
+        const bx = base.x + ox;
+        const bz = base.z + oz;
+        boulderTransforms.push({ x: bx, y: sampleHeight3D(map, bx, bz) + 0.03, z: bz, ry, s: sVal });
+      }
+      // Small bundle of 3 stacked timber logs / spare planks resting just outside HQ's left crate corner
+      const lxBase = base.x - 3.35;
+      const lzBase = base.z + 0.92;
+      const lyBase = sampleHeight3D(map, lxBase, lzBase);
+      logTransforms.push(
+        { x: lxBase,        y: lyBase + 0.065, z: lzBase,        ry: 0.56, len: 0.86, r: 0.068 },
+        { x: lxBase + 0.08, y: lyBase + 0.065, z: lzBase + 0.13, ry: 0.52, len: 0.82, r: 0.064 },
+        { x: lxBase + 0.04, y: lyBase + 0.165, z: lzBase + 0.06, ry: 0.58, len: 0.78, r: 0.062 },
+      );
+    }
+
+    // 3. Fuller perimeter grass tufts breaking up the worn-dirt-to-meadow boundary
+    const tuftCnt = bld.type === 'headquarters' ? 16 : (8 + (bHash % 5));
     for (let k = 0; k < tuftCnt; k++) {
       const sh = hashInt(bHash + 613 + k * 41);
-      const ang = (k / tuftCnt) * Math.PI * 2 + (((sh & 255) / 255) - 0.5) * 0.38;
+      const ang = (k / tuftCnt) * Math.PI * 2 + (((sh & 255) / 255) - 0.5) * 0.34;
       let dAng = Math.atan2(Math.sin(ang - seAng), Math.cos(ang - seAng));
-      if (Math.abs(dAng) < 0.55) continue;
-      const dist = radius * (0.76 + (((sh >>> 8) & 63) / 63) * 0.22);
+      if (Math.abs(dAng) < 0.48) continue;
+      const dist = radius * (0.72 + (((sh >>> 8) & 63) / 63) * 0.28);
       const [tx, tz] = toRotatedWorld(Math.cos(ang) * dist * scaleX, Math.sin(ang) * dist * 0.90 * scaleZ);
       tuftTransforms.push({
         x: tx,
         y: sampleHeight3D(map, tx, tz) - 0.01,
         z: tz,
         ry: (((sh >>> 12) & 255) / 255) * Math.PI * 2,
-        s: 0.72 + (((sh >>> 18) & 63) / 63) * 0.42,
+        s: 0.76 + (((sh >>> 18) & 63) / 63) * 0.48,
       });
+      // Tiny wildflower sprigs tucked into ~half the border tufts
+      if (bld.type === 'headquarters' && (sh % 2 === 0)) {
+        const fx = tx + ((((sh >>> 3) & 63) / 63) - 0.5) * 0.32;
+        const fz = tz + ((((sh >>> 9) & 63) / 63) - 0.5) * 0.32;
+        flowerTransforms.push({
+          x: fx,
+          y: sampleHeight3D(map, fx, fz) + 0.09,
+          z: fz,
+          color: (k % 3 === 0) ? '#f6d85a' : (k % 3 === 1 ? '#f4f1e6' : '#7eb6f2'),
+        });
+      }
     }
 
-    // Extra subtle foreground tufts anchoring the 2.5D HQ PNG's bottom walls/barrels/tiles into 3D grass
+    // Extra subtle foreground tufts hugging the 2.5D HQ PNG's bottom walls/crates/barrels/tiles
     if (bld.type === 'headquarters') {
       const hqTufts = [
-        [-1.75, 0.92, 0.85],
-        [-0.85, 0.92, 0.78],
-        [-2.65, 0.55, 0.88],
-        [ 1.85, 0.45, 0.84],
+        [-3.20, 0.52, 0.92],
+        [-2.65, 0.78, 0.88],
+        [-1.95, 1.02, 0.86],
+        [-0.95, 1.08, 0.82],
+        [ 1.35, 0.95, 0.80],
+        [ 1.95, 0.58, 0.90],
+        [ 2.28, 0.12, 0.84],
       ];
       for (let k = 0; k < hqTufts.length; k++) {
         const [ox, oz, sc] = hqTufts[k];
@@ -1119,35 +1336,34 @@ export function buildBuildingYardsMesh(state, opts = {}) {
       }
     }
 
-    // 4. 2-3 compact garden corner shrubs at side/back yard corners (avoiding doorway & HQ sprite plane)
-    const shrubCnt = 2 + ((bHash >>> 3) & 1);
+    // 4. Compact garden corner shrubs anchoring outer yard edges into meadow
+    const shrubCnt = bld.type === 'headquarters' ? 3 : (2 + ((bHash >>> 3) & 1));
     const shrubAngles = bld.type === 'headquarters'
-      ? [2.62, 3.65, -0.32]
+      ? [2.58, 3.62, -0.35]
       : [seAng + 1.85, seAng + 3.25, seAng - 1.55];
     for (let k = 0; k < shrubCnt; k++) {
       const sh = hashInt(bHash + 997 + k * 83);
-      const ang = shrubAngles[k % shrubAngles.length] + (((sh & 255) / 255) - 0.5) * 0.25;
-      const dist = radius * (bld.type === 'headquarters' ? 0.74 : 0.68) + (((sh >>> 8) & 63) / 63) * 0.28;
+      const ang = shrubAngles[k % shrubAngles.length] + (((sh & 255) / 255) - 0.5) * 0.22;
+      const dist = radius * (bld.type === 'headquarters' ? 0.78 : 0.68) + (((sh >>> 8) & 63) / 63) * 0.24;
       const [bx, bz] = toRotatedWorld(Math.cos(ang) * dist * scaleX, Math.sin(ang) * dist * 0.88 * scaleZ);
-      // Keep clear of HQ upright sprite plane near z ≈ base.z + 0.85
       if (bld.type === 'headquarters' && Math.abs(bz - (base.z + 0.85)) < 0.75 && Math.abs(bx - (base.x - 0.68)) < 3.0) {
         continue;
       }
       shrubTransforms.push({
         x: bx,
-        y: sampleHeight3D(map, bx, bz) + 0.08,
+        y: sampleHeight3D(map, bx, bz) + 0.09,
         z: bz,
         ry: (((sh >>> 12) & 255) / 255) * Math.PI * 2,
-        s: 0.82 + (((sh >>> 18) & 63) / 63) * 0.42,
+        s: 0.88 + (((sh >>> 18) & 63) / 63) * 0.42,
       });
     }
   }
 
   const dummy = new THREE.Object3D();
 
-  // Instanced flat stepping stones (fresh geo per rebuild so clearGroup disposes cleanly!)
+  // Instanced flat stepping stones & embedded cobbles (fresh geo per rebuild so clearGroup disposes cleanly!)
   if (stoneTransforms.length > 0) {
-    const stoneGeo = new THREE.CylinderGeometry(0.46, 0.52, 1.0, 6);
+    const stoneGeo = new THREE.CylinderGeometry(0.46, 0.54, 1.0, 6);
     const stoneInst = new THREE.InstancedMesh(stoneGeo, getYardStoneMaterial(), stoneTransforms.length);
     stoneTransforms.forEach((st, idx) => {
       dummy.position.set(st.x, st.y, st.z);
@@ -1157,17 +1373,54 @@ export function buildBuildingYardsMesh(state, opts = {}) {
       stoneInst.setMatrixAt(idx, dummy.matrix);
     });
     stoneInst.receiveShadow = true;
+    stoneInst.castShadow = false;
     stoneInst.frustumCulled = false;
     stoneInst.renderOrder = 2;
     group.add(stoneInst);
   }
 
+  // Instanced rounded mossy fieldstones / small boulders
+  if (boulderTransforms.length > 0) {
+    const bGeo = new THREE.DodecahedronGeometry(1.0, 1);
+    const bInst = new THREE.InstancedMesh(bGeo, getYardStoneMaterial(), boulderTransforms.length);
+    boulderTransforms.forEach((bd, idx) => {
+      dummy.position.set(bd.x, bd.y, bd.z);
+      dummy.rotation.set(0.25, bd.ry, 0.12);
+      dummy.scale.set(bd.s * 1.18, bd.s * 0.62, bd.s * 0.96);
+      dummy.updateMatrix();
+      bInst.setMatrixAt(idx, dummy.matrix);
+    });
+    bInst.castShadow = true;
+    bInst.receiveShadow = true;
+    bInst.frustumCulled = false;
+    group.add(bInst);
+  }
+
+  // Small bundle of stacked spare timber logs outside HQ
+  if (logTransforms.length > 0) {
+    const logGeo = new THREE.CylinderGeometry(1.0, 1.0, 1.0, 8);
+    logGeo.rotateZ(Math.PI / 2);
+    const logMat = new THREE.MeshStandardMaterial({ color: '#7a5230', roughness: 0.92, metalness: 0.0 });
+    const logInst = new THREE.InstancedMesh(logGeo, logMat, logTransforms.length);
+    logTransforms.forEach((lg, idx) => {
+      dummy.position.set(lg.x, lg.y, lg.z);
+      dummy.rotation.set(0, lg.ry, 0);
+      dummy.scale.set(lg.len, lg.r, lg.r);
+      dummy.updateMatrix();
+      logInst.setMatrixAt(idx, dummy.matrix);
+    });
+    logInst.castShadow = true;
+    logInst.receiveShadow = true;
+    logInst.frustumCulled = false;
+    group.add(logInst);
+  }
+
   // Instanced perimeter crossed grass tufts
   if (tuftTransforms.length > 0) {
-    const tGeo1 = new THREE.PlaneGeometry(0.34, 0.28);
-    tGeo1.translate(0, 0.13, 0);
-    const tGeo2 = new THREE.PlaneGeometry(0.34, 0.28);
-    tGeo2.translate(0, 0.13, 0);
+    const tGeo1 = new THREE.PlaneGeometry(0.36, 0.30);
+    tGeo1.translate(0, 0.14, 0);
+    const tGeo2 = new THREE.PlaneGeometry(0.36, 0.30);
+    tGeo2.translate(0, 0.14, 0);
     const tMat = getYardTuftMaterial();
     const tInst1 = new THREE.InstancedMesh(tGeo1, tMat, tuftTransforms.length);
     const tInst2 = new THREE.InstancedMesh(tGeo2, tMat, tuftTransforms.length);
@@ -1184,6 +1437,25 @@ export function buildBuildingYardsMesh(state, opts = {}) {
     tInst1.frustumCulled = false;
     tInst2.frustumCulled = false;
     group.add(tInst1, tInst2);
+  }
+
+  // Tiny wildflower buds nestled around the outer dirt border tufts
+  if (flowerTransforms.length > 0) {
+    const fGeo = new THREE.SphereGeometry(0.055, 6, 5);
+    const fMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.0 });
+    const fInst = new THREE.InstancedMesh(fGeo, fMat, flowerTransforms.length);
+    const cTmp = new THREE.Color();
+    flowerTransforms.forEach((fl, idx) => {
+      dummy.position.set(fl.x, fl.y, fl.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1.1, 0.75, 1.1);
+      dummy.updateMatrix();
+      fInst.setMatrixAt(idx, dummy.matrix);
+      fInst.setColorAt(idx, cTmp.set(fl.color));
+    });
+    if (fInst.instanceColor) fInst.instanceColor.needsUpdate = true;
+    fInst.frustumCulled = false;
+    group.add(fInst);
   }
 
   // Instanced compact rounded corner shrubs

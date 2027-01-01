@@ -345,6 +345,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     natureGroup = populateNatureMeshes(state.map, buckets, gridTo3D);
     scene.add(natureGroup);
 
+    if (terrainPack?.updateWearTexture) terrainPack.updateWearTexture(state);
     yardsGroup = buildBuildingYardsMesh(state);
     scene.add(yardsGroup);
     roadsGroup = buildRoadsMesh(state);
@@ -1271,6 +1272,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     const roadHash = state.roads.size * 100003 + usageSum * 1009 + state.buildings.size * 31 + state.flags.size;
     if (roadHash !== lastRoadHash) {
       clearGroup(yardsGroup);
+      if (terrainPack?.updateWearTexture) terrainPack.updateWearTexture(state);
       yardsGroup = buildBuildingYardsMesh(state);
       scene.add(yardsGroup);
       clearGroup(roadsGroup);
