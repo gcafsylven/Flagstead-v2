@@ -300,16 +300,24 @@ export function buildTerrain3D(map) {
           : mix(midMeadow, sunlitSage, (regMix - 0.5) * 2.0);
         grassCol = mix(grassCol, warmOchre, smoothstep(0.62, 0.92, washB) * 0.14);
 
-        // Tiny touch of aquarelle pigment-edge pooling + delicate cold-press brush/paper tooth
+        // Tiny touch of aquarelle pigment-edge pooling
         float bloomEdge = smoothstep(0.42, 0.50, washA) * (1.0 - smoothstep(0.50, 0.62, washA));
-        grassCol *= (1.0 - bloomEdge * 0.055);
-        float paperTooth = tNoise(wp * 0.85 + warp * 0.5) * 0.6 + tNoise(wp * 1.85) * 0.4;
-        grassCol *= (0.972 + paperTooth * 0.056);
+        grassCol *= (1.0 - bloomEdge * 0.085);
 
-        // Subtle living breeze wave drifting across the meadow
-        float windWave = sin(dot(wp, vec2(0.24, 0.15)) - uTerrainTime * 1.05 + washA * 2.8);
-        float windSheen = smoothstep(0.25, 0.96, windWave) * 0.046;
-        grassCol *= (1.0 + windSheen) * mix(vec3(1.0), vec3(1.04, 1.03, 0.92), windSheen * 5.0);
+        // Soft painterly grass-blade & cold-press paper texture (tactile, zero harsh noise)
+        float paperTooth = tNoise(wp * 0.90 + warp * 0.55) * 0.55 + tNoise(wp * 2.15) * 0.45;
+        float bladeTex = tNoise(vec2(wp.x * 3.6 + warp.x * 1.1, wp.y * 5.6 + warp.y * 1.1)) * 0.62
+                       + tNoise(vec2(wp.x * 7.8, wp.y * 6.4)) * 0.38;
+        grassCol *= (0.955 + paperTooth * 0.075) * (0.958 + bladeTex * 0.084);
+        // Subtle sunlit clover/meadow micro-dapple in brighter washes
+        float cloverSpeck = smoothstep(0.68, 0.90, tNoise(wp * 3.1 + vec2(11.4, -6.2))) * smoothstep(0.35, 0.80, regMix);
+        grassCol = mix(grassCol, grassCol * vec3(1.10, 1.11, 0.92), cloverSpeck * 0.35);
+
+        // Living animated sunlit wind ripples drifting across the meadow
+        float windWave1 = sin(dot(wp, vec2(0.26, 0.16)) - uTerrainTime * 1.15 + washA * 3.0);
+        float windWave2 = sin(dot(wp, vec2(0.14, 0.32)) - uTerrainTime * 0.78 + washB * 2.4);
+        float windSheen = (smoothstep(0.20, 0.96, windWave1) * 0.062 + smoothstep(0.35, 0.98, windWave2) * 0.024);
+        grassCol *= (1.0 + windSheen) * mix(vec3(1.0), vec3(1.05, 1.04, 0.91), windSheen * 4.5);
 
         // Smooth painterly sand, rock, and snow (zero triangles)
         vec3 sandCol = vec3(0.46, 0.35, 0.18) * (0.95 + washB * 0.10) * (0.98 + paperTooth * 0.04);
@@ -332,7 +340,7 @@ export function buildTerrain3D(map) {
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'flagstead-aquarelle-terrain-v7-fog';
+  mat.customProgramCacheKey = () => 'flagstead-aquarelle-terrain-v8-fog';
 
   const terrainMesh = new THREE.Mesh(geo, mat);
   terrainMesh.receiveShadow = true;

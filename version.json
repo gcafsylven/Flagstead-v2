@@ -1,6 +1,6 @@
 {
-  "version": "2.8.6",
-  "assetVersion": "31",
+  "version": "2.8.7",
+  "assetVersion": "32",
   "modules": [
     "./index.html",
     "./styles/v2.css",

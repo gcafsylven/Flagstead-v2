@@ -473,6 +473,35 @@ function patchTreeMaterialWind(mat, minY = 0, maxY = 1) {
   return wm;
 }
 
+// GPU-instanced gentle wind sway for grass tufts & wildflowers (base pinned strictly to ground!)
+function patchTuftMaterialWind(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTreeWindTime = treeWindUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTreeWindTime;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float gPhase = instanceMatrix[3].x * 0.87 + instanceMatrix[3].z * 0.63;
+        #else
+          float gPhase = modelMatrix[3].x * 0.87 + modelMatrix[3].z * 0.63;
+        #endif
+        float gMask = smoothstep(0.02, 0.28, position.y);
+        float gSway = sin(uTreeWindTime * 2.15 + gPhase) * 0.055
+                    + sin(uTreeWindTime * 3.40 + gPhase * 1.6) * 0.018;
+        transformed.x += gSway * gMask;
+        transformed.z += gSway * 0.45 * gMask;`
+      );
+  };
+  mat.customProgramCacheKey = () => 'flagstead-tuft-wind-v1';
+  return mat;
+}
+
 export async function preloadTreeGlbs() {
   await Promise.allSettled(
     Object.entries(TREE_MODEL_SPECS).map(([k, spec]) => tryLoadGlb(k, spec.height, spec))
@@ -1290,15 +1319,23 @@ export function buildNatureInstanced(map) {
       const signM = map.signMineral ? map.signMineral[i] : 0;
       const h = hashInt(i);
 
-      // Subtle grass/clover tufts scattered naturally across open meadow/grassland tiles
-      if (obj === OBJECT_TYPE.NONE && !signM && (terr === TERRAIN.GRASS || terr === TERRAIN.MEADOW || terr === TERRAIN.HIGHLAND) && (h % 100) < 16) {
-        const jx = (((h & 255) / 255) * 2 - 1) * 0.65;
-        const jz = ((((h >>> 16) & 255) / 255) * 2 - 1) * 0.55;
-        const p = sampleHeight3D(map, (x + (y & 1) * 0.5) * 2.15 + jx, y * 1.86 + jz);
-        if (p > WATER_LEVEL + 0.14) {
-          buckets.tufts.push({ x, y, i, jx, jz, rot: ((h >>> 4) / 268435455) * Math.PI * 2, scaleVar: 0.72 + ((h >>> 8) & 127) / 255 });
+      // Subtle wind-swaying grass tufts & dainty wildflowers scattered naturally across open meadow/grassland tiles
+      if (obj === OBJECT_TYPE.NONE && !signM && (terr === TERRAIN.GRASS || terr === TERRAIN.MEADOW || terr === TERRAIN.HIGHLAND)) {
+        const roll = h % 100;
+        const elevY = (map.elevation[i] || 0) * 0.62;
+        if (elevY > WATER_LEVEL + 0.14) {
+          if (roll < 34) {
+            const jx = (((h & 255) / 255) * 2 - 1) * 0.72;
+            const jz = ((((h >>> 16) & 255) / 255) * 2 - 1) * 0.62;
+            buckets.tufts.push({ x, y, i, jx, jz, rot: ((h >>> 4) / 268435455) * Math.PI * 2, scaleVar: 0.62 + ((h >>> 8) & 127) / 260 });
+            continue;
+          } else if (roll < 39 && (terr === TERRAIN.MEADOW || terr === TERRAIN.GRASS)) {
+            const jx = (((h & 255) / 255) * 2 - 1) * 0.65;
+            const jz = ((((h >>> 16) & 255) / 255) * 2 - 1) * 0.55;
+            buckets.flowers.push({ x, y, i, jx, jz, rot: ((h >>> 4) / 268435455) * Math.PI * 2, scaleVar: 0.68 + ((h >>> 8) & 127) / 360, h });
+            continue;
+          }
         }
-        continue;
       }
 
       if (obj === OBJECT_TYPE.NONE && !signM) continue;
@@ -1783,7 +1820,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     const tGeo = new THREE.PlaneGeometry(0.32, 0.28);
     tGeo.translate(0, 0.13, 0);
     const tTex = createGroundCardTexture('tuft');
-    const tMat = new THREE.MeshStandardMaterial({ map: tTex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.92 });
+    const tMat = patchTuftMaterialWind(new THREE.MeshStandardMaterial({ map: tTex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.92 }));
     const tInst1 = new THREE.InstancedMesh(tGeo, tMat, buckets.tufts.length);
     const tInst2 = new THREE.InstancedMesh(tGeo, tMat, buckets.tufts.length);
     buckets.tufts.forEach((it, idx) => {
@@ -1804,7 +1841,7 @@ export function populateNatureMeshes(map, buckets, gridTo3DFn) {
     const flGeo = new THREE.PlaneGeometry(0.42, 0.38);
     flGeo.translate(0, 0.18, 0);
     const flTex = createGroundCardTexture('flowers');
-    const flMat = new THREE.MeshStandardMaterial({ map: flTex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.85 });
+    const flMat = patchTuftMaterialWind(new THREE.MeshStandardMaterial({ map: flTex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.85 }));
     const f1 = new THREE.InstancedMesh(flGeo, flMat, buckets.flowers.length);
     const f2 = new THREE.InstancedMesh(flGeo, flMat, buckets.flowers.length);
     buckets.flowers.forEach((it, idx) => {
