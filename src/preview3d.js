@@ -132,13 +132,13 @@ function applyCamera() {
 
 function defaultYardFor(type) {
   const p = YARD_OFFSETS[type];
-  if (p) return { radius: p.radius, back: p.back, side: p.side, scaleX: p.scaleX || 1, scaleZ: p.scaleZ || 1 };
+  if (p) return { radius: p.radius, back: p.back, side: p.side, scaleX: p.scaleX || 1, scaleZ: p.scaleZ || 1, rot: p.rot || 0 };
   const def = BUILDING_DEFS[type];
   const radius = def?.size === SITE_TYPE.LARGE ? 2.75
     : def?.size === SITE_TYPE.MEDIUM ? 2.28
       : def?.size === SITE_TYPE.MINE ? 2.08
         : 1.92;
-  return { radius, back: 0, side: 0, scaleX: 1, scaleZ: 1 };
+  return { radius, back: 0, side: 0, scaleX: 1, scaleZ: 1, rot: 0 };
 }
 
 let currentType = initBuilding;
@@ -167,6 +167,7 @@ const sliders = {
   side:   [document.getElementById('sl-side'),   document.getElementById('val-side')],
   scaleX: [document.getElementById('sl-scalex'), document.getElementById('val-scalex')],
   scaleZ: [document.getElementById('sl-scalez'), document.getElementById('val-scalez')],
+  rot:    [document.getElementById('sl-rot'),    document.getElementById('val-rot')],
 };
 
 function makeState() {
@@ -188,7 +189,7 @@ function syncSliders(vals) {
     inp.value = String(vals[k]);
     lbl.textContent = Number(vals[k]).toFixed(2);
   }
-  snippetEl.textContent = `${currentType}: { radius: ${vals.radius.toFixed(2)}, back: ${vals.back.toFixed(2)}, side: ${vals.side.toFixed(2)}, scaleX: ${vals.scaleX.toFixed(2)}, scaleZ: ${vals.scaleZ.toFixed(2)} },`;
+  snippetEl.textContent = `${currentType}: { radius: ${vals.radius.toFixed(2)}, back: ${vals.back.toFixed(2)}, side: ${vals.side.toFixed(2)}, scaleX: ${vals.scaleX.toFixed(2)}, scaleZ: ${vals.scaleZ.toFixed(2)}, rot: ${vals.rot.toFixed(2)} },`;
 }
 
 function rebuildYardsAndRoad() {

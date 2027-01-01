@@ -659,6 +659,7 @@ export function buildTerrain3D(map) {
 
 // Shared organic irregular worn-earth courtyard material + perimeter dressing caches
 let yardDirtTex = null;
+let yardDirtBumpTex = null;
 let yardDirtMat = null;
 let yardStoneMat = null;
 let yardShrubMat = null;
@@ -666,89 +667,216 @@ let yardTuftMat = null;
 
 function getYardDirtMaterial() {
   if (!yardDirtMat) {
-    const s = 256;
+    const s = 512;
     const c = document.createElement('canvas');
     c.width = s;
     c.height = s;
     const ctx = c.getContext('2d');
+
+    // Paired 512x512 grayscale bump canvas for tactile sunlit soil roughness, ruts & gravel
+    const bc = document.createElement('canvas');
+    bc.width = s;
+    bc.height = s;
+    const bctx = bc.getContext('2d');
+    bctx.fillStyle = '#707070';
+    bctx.fillRect(0, 0, s, s);
+
     const cx = s * 0.5;
     const cy = s * 0.5;
     let seed = 8243;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
-    // Organic multi-lobe silhouette with a gentle SE doorway spill (+0.5, +0.866 => ~1.047 rad)
-    const drawOrganicLobe = (scale, ox, oy, fill) => {
-      ctx.beginPath();
-      const steps = 64;
-      for (let i = 0; i <= steps; i++) {
-        const a = (i / steps) * Math.PI * 2;
-        const lobes = 1.0 + 0.12 * Math.sin(a * 3.0) + 0.08 * Math.cos(a * 5.0 + 1.2) + 0.05 * Math.sin(a * 7.0 - 0.6);
-        const seDot = Math.max(0, Math.cos(a - 1.047));
-        const r = s * 0.42 * scale * lobes * (1.0 + Math.pow(seDot, 3.0) * 0.16);
-        const px = cx + ox + Math.cos(a) * r;
-        const py = cy + oy + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+    // Rough jittered rounded-square courtyard silhouette (~12% corner radius + jagged earth-to-grass edge)
+    const traceRoughSquare = (targetCtx, halfSpan, cornerR, jitterAmp, seedPhase = 0) => {
+      targetCtx.beginPath();
+      const segs = 128;
+      const inner = halfSpan - cornerR;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        // Superellipse-like rounded square projection along ray
+        const maxC = Math.max(Math.abs(ca), Math.abs(sa)) || 1;
+        const sx = (ca / maxC) * halfSpan;
+        const sy = (sa / maxC) * halfSpan;
+        // Clamp corners smoothly to cornerR arc
+        const ax = Math.max(-inner, Math.min(inner, sx));
+        const ay = Math.max(-inner, Math.min(inner, sy));
+        const dx = sx - ax;
+        const dy = sy - ay;
+        const dl = Math.hypot(dx, dy);
+        let px = ax;
+        let py = ay;
+        if (dl > 0.0001) {
+          const cr = Math.min(cornerR, dl);
+          px += (dx / dl) * cr;
+          py += (dy / dl) * cr;
+        }
+        // Multi-frequency rough ragged edge wobble (crisp earthy chunks, never smooth oval!)
+        const j = jitterAmp * (
+          0.42 * Math.sin(a * 9.0 + seedPhase)
+          + 0.30 * Math.cos(a * 17.0 - seedPhase * 1.4)
+          + 0.18 * Math.sin(a * 29.0 + seedPhase * 2.1)
+          + 0.10 * Math.cos(a * 47.0 - seedPhase * 0.7)
+        );
+        const nLen = Math.hypot(px, py) || 1;
+        px += (px / nLen) * j;
+        py += (py / nLen) * j;
+        if (i === 0) targetCtx.moveTo(cx + px, cy + py);
+        else targetCtx.lineTo(cx + px, cy + py);
       }
-      ctx.closePath();
-      ctx.fillStyle = fill;
-      ctx.fill();
+      targetCtx.closePath();
     };
 
-    ctx.filter = 'blur(8px)';
-    // Soft mossy grass-earth outer rim
-    drawOrganicLobe(1.04, 2, 4, 'rgba(104, 118, 62, 0.28)');
-    // Trampled mid-apron
-    drawOrganicLobe(0.84, 3, 6, 'rgba(150, 128, 86, 0.62)');
-    // Packed worn-earth core
-    drawOrganicLobe(0.62, 2, 5, 'rgba(176, 148, 102, 0.86)');
+    // Keep blur very tight (2.5px) so the courtyard reads clearly square and rough-edged
+    ctx.filter = 'blur(2.5px)';
+    // Outer mossy-loam rough transition rim
+    traceRoughSquare(ctx, s * 0.445, s * 0.058, 12.0, 0.3);
+    ctx.fillStyle = 'rgba(92, 102, 52, 0.56)';
+    ctx.fill();
+    // Coarse trampled earth mid-square
+    traceRoughSquare(ctx, s * 0.415, s * 0.052, 10.0, 1.9);
+    ctx.fillStyle = 'rgba(138, 114, 74, 0.86)';
+    ctx.fill();
+    // Packed ochre/umber rough dirt core
+    traceRoughSquare(ctx, s * 0.372, s * 0.048, 8.5, 3.7);
+    ctx.fillStyle = 'rgba(162, 132, 86, 0.96)';
+    ctx.fill();
     ctx.filter = 'none';
 
-    // Subtle painterly warm-sand & darker-loam blotches
-    for (let i = 0; i < 65; i++) {
-      const a = rnd() * Math.PI * 2;
-      const d = Math.pow(rnd(), 0.7) * s * 0.34;
-      const rx = 5 + rnd() * 14;
-      const ry = 3 + rnd() * 9;
-      ctx.fillStyle = rnd() < 0.48
-        ? `rgba(128, 106, 68, ${0.09 + rnd() * 0.09})`
-        : `rgba(206, 180, 130, ${0.09 + rnd() * 0.09})`;
+    // Tiny jagged earthy-olive edge nibbles around the outer square perimeter
+    for (let i = 0; i < 64; i++) {
+      const side = i % 4;
+      const t = (rnd() - 0.5) * 0.84;
+      const off = 0.41 + (rnd() - 0.45) * 0.05;
+      const px = cx + (side === 0 ? t : side === 1 ? off : side === 2 ? t : -off) * s;
+      const py = cy + (side === 0 ? -off : side === 1 ? t : side === 2 ? off : t) * s;
+      ctx.fillStyle = rnd() < 0.5 ? 'rgba(96, 86, 48, 0.42)' : 'rgba(128, 106, 66, 0.46)';
       ctx.beginPath();
-      ctx.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.ellipse(px, py, 4 + rnd() * 9, 3 + rnd() * 6, rnd() * Math.PI, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Faint curved trampled path streaks around the perimeter
+    // Clip detailed soil mottles, ruts, grit & pebbles cleanly inside the rough square alpha
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+
+    // 1. ~180 irregular warm-tan & dark-umber soil clumps / mottles
+    for (let i = 0; i < 180; i++) {
+      const px = cx + (rnd() - 0.5) * s * 0.86;
+      const py = cy + (rnd() - 0.5) * s * 0.86;
+      const rx = 5 + rnd() * 20;
+      const ry = 3 + rnd() * 14;
+      const rot = rnd() * Math.PI;
+      const dark = rnd() < 0.52;
+      ctx.fillStyle = dark
+        ? `rgba(98, 76, 46, ${0.14 + rnd() * 0.16})`
+        : `rgba(196, 166, 114, ${0.13 + rnd() * 0.15})`;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
+      ctx.fill();
+
+      bctx.fillStyle = dark ? 'rgba(56, 56, 56, 0.25)' : 'rgba(165, 165, 165, 0.22)';
+      bctx.beginPath();
+      bctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
+      bctx.fill();
+    }
+
+    // 2. Subtle worn scuffs, cart tracks & dry-earth grain streaks
     ctx.lineCap = 'round';
-    for (let i = 0; i < 7; i++) {
-      const a0 = rnd() * Math.PI * 2;
-      const r = s * (0.20 + rnd() * 0.14);
-      ctx.strokeStyle = `rgba(196, 170, 122, ${0.14 + rnd() * 0.10})`;
-      ctx.lineWidth = 3 + rnd() * 4;
+    bctx.lineCap = 'round';
+    for (let i = 0; i < 28; i++) {
+      const x0 = cx + (rnd() - 0.5) * s * 0.72;
+      const y0 = cy + (rnd() - 0.5) * s * 0.72;
+      const ang = (rnd() < 0.5 ? 0 : Math.PI * 0.5) + (rnd() - 0.5) * 0.35;
+      const len = 28 + rnd() * 76;
+      const x1 = x0 + Math.cos(ang) * len;
+      const y1 = y0 + Math.sin(ang) * len;
+      const lw = 2.5 + rnd() * 5.0;
+      const rut = rnd() < 0.55;
+      ctx.strokeStyle = rut
+        ? `rgba(88, 68, 40, ${0.18 + rnd() * 0.14})`
+        : `rgba(202, 174, 124, ${0.14 + rnd() * 0.12})`;
+      ctx.lineWidth = lw;
       ctx.beginPath();
-      ctx.arc(cx, cy, r, a0, a0 + 0.5 + rnd() * 0.55);
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo((x0 + x1) * 0.5 + (rnd() - 0.5) * 14, (y0 + y1) * 0.5 + (rnd() - 0.5) * 14, x1, y1);
       ctx.stroke();
+
+      bctx.strokeStyle = rut ? 'rgba(32, 32, 32, 0.36)' : 'rgba(190, 190, 190, 0.24)';
+      bctx.lineWidth = lw;
+      bctx.beginPath();
+      bctx.moveTo(x0, y0);
+      bctx.lineTo(x1, y1);
+      bctx.stroke();
     }
 
-    // Subtle flat worn pebbles (zero harsh noise)
-    for (let i = 0; i < 36; i++) {
-      const a = rnd() * Math.PI * 2;
-      const d = Math.pow(rnd(), 0.72) * s * 0.33;
-      const v = 144 + Math.floor(rnd() * 38);
-      ctx.fillStyle = `rgba(${v}, ${v - 10}, ${v - 24}, ${0.34 + rnd() * 0.20})`;
-      ctx.beginPath();
-      ctx.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1.8 + rnd() * 2.4, 1.2 + rnd() * 1.6, rnd() * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
+    // 3. ~1,800 fine 1-3px light-sand & dark-loam grit flecks (rough tactile soil!)
+    for (let i = 0; i < 1800; i++) {
+      const px = cx + (rnd() - 0.5) * s * 0.88;
+      const py = cy + (rnd() - 0.5) * s * 0.88;
+      const sz = 1.1 + rnd() * 2.4;
+      const kind = rnd();
+      if (kind < 0.45) {
+        ctx.fillStyle = `rgba(74, 56, 32, ${0.28 + rnd() * 0.30})`;
+        bctx.fillStyle = 'rgba(28, 28, 28, 0.52)';
+      } else if (kind < 0.82) {
+        ctx.fillStyle = `rgba(206, 178, 128, ${0.26 + rnd() * 0.26})`;
+        bctx.fillStyle = 'rgba(210, 210, 210, 0.48)';
+      } else {
+        ctx.fillStyle = `rgba(116, 108, 86, ${0.30 + rnd() * 0.24})`;
+        bctx.fillStyle = 'rgba(180, 180, 180, 0.42)';
+      }
+      ctx.fillRect(px, py, sz, sz * (0.75 + rnd() * 0.5));
+      bctx.fillRect(px, py, sz, sz);
     }
+
+    // 4. ~95 embedded gravel pebbles & stone chips with highlight/shadow shading in color + bump
+    for (let i = 0; i < 95; i++) {
+      const px = cx + (rnd() - 0.5) * s * 0.80;
+      const py = cy + (rnd() - 0.5) * s * 0.80;
+      const rx = 2.4 + rnd() * 4.4;
+      const ry = 1.8 + rnd() * 3.2;
+      const rot = rnd() * Math.PI;
+      const v = 112 + Math.floor(rnd() * 68);
+      // Tiny dark contact shadow under pebble
+      ctx.fillStyle = 'rgba(54, 42, 26, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(px + 1.0, py + 1.2, rx * 1.06, ry * 1.06, rot, 0, Math.PI * 2);
+      ctx.fill();
+      // Pebble body
+      ctx.fillStyle = `rgba(${v + 4}, ${v - 2}, ${v - 14}, ${0.72 + rnd() * 0.22})`;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
+      ctx.fill();
+      // Subtle top-left catchlight
+      ctx.fillStyle = 'rgba(228, 216, 194, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(px - rx * 0.26, py - ry * 0.24, rx * 0.46, ry * 0.38, rot, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bump pebble crest
+      bctx.fillStyle = 'rgba(242, 242, 242, 0.82)';
+      bctx.beginPath();
+      bctx.ellipse(px, py, rx * 0.96, ry * 0.96, rot, 0, Math.PI * 2);
+      bctx.fill();
+    }
+    ctx.restore();
 
     yardDirtTex = new THREE.CanvasTexture(c);
     yardDirtTex.colorSpace = THREE.SRGBColorSpace;
-    yardDirtTex.anisotropy = 4;
+    yardDirtTex.anisotropy = 8;
+
+    yardDirtBumpTex = new THREE.CanvasTexture(bc);
+    yardDirtBumpTex.anisotropy = 4;
+
     yardDirtMat = new THREE.MeshStandardMaterial({
       map: yardDirtTex,
+      bumpMap: yardDirtBumpTex,
+      bumpScale: 0.08,
       transparent: true,
       depthWrite: false,
-      roughness: 0.96,
+      roughness: 0.98,
       metalness: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -808,12 +936,12 @@ function getYardTuftMaterial() {
 
 // Visual center offsets matching scaled-up BUILDING_MODEL_SPECS in models3d.js so dirt yards hug each building!
 export const YARD_OFFSETS = {
-  headquarters: { radius: 3.15, back: 1.48, side: -0.24, scaleX: 1.15, scaleZ: 0.80 },
-  fortress:     { radius: 3.15, back: 0.45, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
-  farm:         { radius: 3.05, back: 0.40, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
-  storehouse:   { radius: 2.75, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
-  pigfarm:      { radius: 2.85, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
-  donkeyfarm:   { radius: 2.85, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
+  headquarters: { radius: 3.05, back: 1.48, side: -0.26, scaleX: 1.12, scaleZ: 0.88, rot: 0.52 },
+  fortress:     { radius: 3.15, back: 0.45, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
+  farm:         { radius: 3.05, back: 0.40, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
+  storehouse:   { radius: 2.75, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
+  pigfarm:      { radius: 2.85, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
+  donkeyfarm:   { radius: 2.85, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
 };
 
 export function buildBuildingYardsMesh(state, opts = {}) {
@@ -841,6 +969,9 @@ export function buildBuildingYardsMesh(state, opts = {}) {
     const side = preset?.side || 0;
     const scaleX = preset?.scaleX || 1;
     const scaleZ = preset?.scaleZ || 1;
+    const rot = preset?.rot || 0;
+    const cosR = Math.cos(rot);
+    const sinR = Math.sin(rot);
 
     const base = gridTo3D(map, bld.x, bld.y);
     const cx = base.x + (-0.5 * back + 0.866 * side);
@@ -848,13 +979,15 @@ export function buildBuildingYardsMesh(state, opts = {}) {
 
     const w = radius * 2.12 * scaleX;
     const d = radius * 1.92 * scaleZ;
-    const geo = new THREE.PlaneGeometry(w, d, 6, 6);
+    const geo = new THREE.PlaneGeometry(w, d, 8, 8);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
-      const vx = cx + pos.getX(i);
-      const vz = cz + pos.getZ(i);
+      const lx = pos.getX(i);
+      const lz = pos.getZ(i);
+      const vx = cx + lx * cosR - lz * sinR;
+      const vz = cz + lx * sinR + lz * cosR;
       const vy = sampleHeight3D(map, vx, vz) + 0.044;
       pos.setXYZ(i, vx, vy, vz);
     }
@@ -863,6 +996,11 @@ export function buildBuildingYardsMesh(state, opts = {}) {
     mesh.receiveShadow = true;
     mesh.renderOrder = 0;
     group.add(mesh);
+
+    const toRotatedWorld = (lx, lz) => [
+      cx + lx * cosR - lz * sinR,
+      cz + lx * sinR + lz * cosR,
+    ];
 
     // Deterministic per-building ground dressing (stepping stones, perimeter tufts, corner shrubs)
     const bHash = hashInt((bld.id || 1) * 97 + bld.x * 13 + bld.y * 29);
@@ -894,14 +1032,13 @@ export function buildBuildingYardsMesh(state, opts = {}) {
       }
     }
 
-    // 2. 2-3 weathered corner stones tucked along side edges of the yard
+    // 2. 2-3 weathered corner stones tucked along side edges of the rotated square yard
     const cornerStoneCnt = 2 + (bHash & 1);
     for (let k = 0; k < cornerStoneCnt; k++) {
       const sh = hashInt(bHash + 311 + k * 71);
       const ang = seAng + 1.15 + (k / cornerStoneCnt) * (Math.PI * 2 - 2.3) + (((sh & 255) / 255) - 0.5) * 0.35;
       const dist = radius * (0.64 + (((sh >>> 8) & 63) / 63) * 0.20);
-      const sx = cx + Math.cos(ang) * dist * scaleX;
-      const sz = cz + Math.sin(ang) * dist * 0.88 * scaleZ;
+      const [sx, sz] = toRotatedWorld(Math.cos(ang) * dist * scaleX, Math.sin(ang) * dist * 0.88 * scaleZ);
       stoneTransforms.push({
         x: sx,
         y: sampleHeight3D(map, sx, sz) + 0.052,
@@ -913,7 +1050,7 @@ export function buildBuildingYardsMesh(state, opts = {}) {
       });
     }
 
-    // 3. 7-11 dainty perimeter grass tufts around the outer dirt-to-grass rim (avoiding ±0.55 rad SE doorway!)
+    // 3. 7-11 dainty perimeter grass tufts around the outer square dirt-to-grass rim (avoiding ±0.55 rad SE doorway!)
     const tuftCnt = 7 + (bHash % 5);
     for (let k = 0; k < tuftCnt; k++) {
       const sh = hashInt(bHash + 613 + k * 41);
@@ -921,8 +1058,7 @@ export function buildBuildingYardsMesh(state, opts = {}) {
       let dAng = Math.atan2(Math.sin(ang - seAng), Math.cos(ang - seAng));
       if (Math.abs(dAng) < 0.55) continue;
       const dist = radius * (0.76 + (((sh >>> 8) & 63) / 63) * 0.22);
-      const tx = cx + Math.cos(ang) * dist * scaleX;
-      const tz = cz + Math.sin(ang) * dist * 0.90 * scaleZ;
+      const [tx, tz] = toRotatedWorld(Math.cos(ang) * dist * scaleX, Math.sin(ang) * dist * 0.90 * scaleZ);
       tuftTransforms.push({
         x: tx,
         y: sampleHeight3D(map, tx, tz) - 0.01,
@@ -963,8 +1099,7 @@ export function buildBuildingYardsMesh(state, opts = {}) {
       const sh = hashInt(bHash + 997 + k * 83);
       const ang = shrubAngles[k % shrubAngles.length] + (((sh & 255) / 255) - 0.5) * 0.25;
       const dist = radius * (bld.type === 'headquarters' ? 0.74 : 0.68) + (((sh >>> 8) & 63) / 63) * 0.28;
-      const bx = cx + Math.cos(ang) * dist * scaleX;
-      const bz = cz + Math.sin(ang) * dist * 0.88 * scaleZ;
+      const [bx, bz] = toRotatedWorld(Math.cos(ang) * dist * scaleX, Math.sin(ang) * dist * 0.88 * scaleZ);
       // Keep clear of HQ upright sprite plane near z ≈ base.z + 0.85
       if (bld.type === 'headquarters' && Math.abs(bz - (base.z + 0.85)) < 0.75 && Math.abs(bx - (base.x - 0.68)) < 3.0) {
         continue;
