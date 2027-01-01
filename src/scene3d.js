@@ -5,7 +5,7 @@ import { hasMatchingMineSign } from './mapGen.js';
 import { diagnoseRoadFailure, findRoadPath } from './pathfinding.js';
 import { buildRoad, callGeologist, callScout, clearToolQueue, demolishBuilding, enqueueToolOrder, findHQ, launchAttack, placeBuilding, placeFlag, removeFlag, removeRoad, setBuildingTargetSoldiers, toggleBuildingGold, toggleBuildingPause } from './simulation.js';
 import { createRendererAndLighting } from './lighting3d.js';
-import { buildNatureInstanced, createAnimalMesh3D, createBuildingMesh3D, createConstructionPile3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, getLoadedTreeMask, hasLoadedAnimalGlb, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadAnimalGlbs, preloadBuildingGlbs, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime, updateTreeWindTime } from './models3d.js';
+import { buildNatureInstanced, createAnimalMesh3D, createBuildingMesh3D, createConstructionPile3D, createFlagMesh3D, createGoodMesh3D, createSettlerMesh3D, getCargoColor, getLoadedTreeMask, hasLoadedAnimalGlb, hasLoadedBuildingSprite, hasLoadedGlb, hasLoadedSkinnedGlb, populateNatureMeshes, preloadAnimalGlbs, preloadBuildingGlbs, preloadBuildingSprites, preloadTreeGlbs, tryLoadSkinnedGlb, updateFlagWindTime, updateTreeWindTime } from './models3d.js';
 import { buildBuildingYardsMesh, buildRoadsMesh, buildTerrain3D, buildTerritoryBorderMesh } from './terrain3d.js';
 import { WATER_LEVEL, gridTo3D, sampleHeight3D, worldToNearestGrid } from './worldMath.js';
 
@@ -13,8 +13,14 @@ export function createScene3D(container, initialState, callbacks = {}) {
   const scene = new THREE.Scene();
   const { renderer, updateShadowFocus } = createRendererAndLighting(container, scene);
 
+  // Test mode for 2.5D PNG building sprites: locks orthographic pitch while preserving all zoom controls.
+  const FIXED_SPRITE_CAMERA = true;
+  const FIXED_SPRITE_PITCH = 0.61; // ~35° fixed orthographic elevation matching 2.5D PNG sprites
+  const FIXED_SPRITE_ZOOM = 1.08;
+
   // Wider dynamic orthographic tilt: high top-down overview zoomed out (~54°), low forward 3D view zoomed in (~15°)!
   function getCameraPitch(zoom) {
+    if (FIXED_SPRITE_CAMERA) return FIXED_SPRITE_PITCH;
     const t = Math.max(0, Math.min(1, (zoom - 0.45) / (2.6 - 0.45)));
     return 0.94 - Math.pow(t, 0.82) * 0.68;
   }
@@ -86,7 +92,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
 
   // Visually verified exact Blender chimney-opening coordinates (normalized post-scale/rot local coords!)
   const BUILDING_CHIMNEY_OFFSETS = {
-    headquarters:   { x:  0.60, y: 3.66, z: -1.44, dark: false },
+    headquarters:   { x:  0.65, y: 5.05, z:  0.90, dark: false },
     woodcutter:     { x: -0.51, y: 2.57, z: -0.42, dark: false },
     forester:       { x:  0.21, y: 2.20, z: -0.58, dark: false },
     quarry:         { x:  0.57, y: 2.32, z: -0.82, dark: false },
@@ -283,6 +289,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
   };
 
   // Preload only if caller launched scene3d standalone (normal startup uses welcome-screen preloadAllAssets3D!)
+  if (!hasLoadedBuildingSprite('headquarters')) preloadBuildingSprites();
   if (!hasLoadedGlb('headquarters')) preloadBuildingGlbs();
   if (!getLoadedTreeMask()) preloadTreeGlbs();
   if (!hasLoadedAnimalGlb('deer')) preloadAnimalGlbs();
@@ -294,7 +301,7 @@ export function createScene3D(container, initialState, callbacks = {}) {
     if (hq) {
       const p = gridTo3D(state.map, hq.x, hq.y);
       camState.target.set(p.x, p.y * 0.5, p.z + 0.8);
-      camState.zoom = 1.05;
+      camState.zoom = FIXED_SPRITE_CAMERA ? FIXED_SPRITE_ZOOM : 1.05;
       applyCamera();
     }
   }
@@ -618,15 +625,30 @@ export function createScene3D(container, initialState, callbacks = {}) {
       if (ghostGroup) scene.remove(ghostGroup);
       ghostGroup = createBuildingMesh3D(ui.placeType, 'active', 1);
       ghostGroup.traverse((c) => {
+        if (c.userData?.isShadowProxy || c.userData?.isContactShadow) {
+          c.visible = false;
+          return;
+        }
         if (c.isMesh) {
           c.castShadow = false;
           c.receiveShadow = false;
-          c.material = new THREE.MeshStandardMaterial({
-            color: ok ? '#62f285' : '#f2584c',
-            transparent: true,
-            opacity: 0.52,
-            roughness: 0.7,
-          });
+          if (c.userData?.isSpritePlane && c.material?.map) {
+            c.material = new THREE.MeshBasicMaterial({
+              map: c.material.map,
+              color: ok ? '#62f285' : '#f2584c',
+              transparent: true,
+              alphaTest: 0.22,
+              opacity: 0.58,
+              depthWrite: false,
+            });
+          } else {
+            c.material = new THREE.MeshStandardMaterial({
+              color: ok ? '#62f285' : '#f2584c',
+              transparent: true,
+              opacity: 0.52,
+              roughness: 0.7,
+            });
+          }
         }
       });
       scene.add(ghostGroup);
@@ -663,10 +685,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
       terrainPack.fogUniforms.uFogTime.value = time;
     }
 
-    // 1. Buildings (hot-swaps seamlessly from placeholder to Blender GLB + live construction material piles!)
+    // 1. Buildings (hot-swaps seamlessly from placeholder to 2.5D PNG sprite or Blender GLB + live construction material piles!)
     for (const [id, bld] of state.buildings) {
       const stageBucket = bld.state === 'constructing' ? Math.floor((bld.buildProgress || 0) * 3) : 9;
-      const key = `${bld.type}:${bld.state}:${stageBucket}:${hasLoadedGlb(bld.type) ? 'glb' : 'proc'}`;
+      const assetMode = hasLoadedBuildingSprite(bld.type) ? 'spr' : (hasLoadedGlb(bld.type) ? 'glb' : 'proc');
+      const key = `${bld.type}:${bld.state}:${stageBucket}:${assetMode}`;
       let rec = buildingMeshes.get(id);
       if (!rec || rec.stateKey !== key) {
         if (rec) scene.remove(rec.group);

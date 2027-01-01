@@ -9,6 +9,8 @@ import { WATER_LEVEL, hashInt, sampleHeight3D } from './worldMath.js';
 import { ASSET_VERSION } from './version.js';
 
 const glbCache = new Map(); // key -> THREE.Group | null
+const buildingSpriteCache = new Map(); // key -> THREE.Texture | null
+const spriteTexLoader = new THREE.TextureLoader();
 const skinnedGlbCache = new Map(); // key -> { root, clips, scale, yOff } | null
 const animalGlbCache = new Map(); // kind -> { root, clips, scale, yOff } | null
 const tunicMatCache = new Map(); // hex -> cloned MAT_Tunic THREE.Material
@@ -80,6 +82,149 @@ function enableShadows(obj) {
 }
 
 const MODELS_BASE_URL = new URL('../assets/models/', import.meta.url).href;
+const SPRITES_BASE_URL = new URL('../assets/sprites/', import.meta.url).href;
+
+// 2.5D upright PNG building sprite specs (paired with fixed-pitch orthographic camera!)
+export const BUILDING_SPRITE_SPECS = {
+  headquarters: {
+    file: 'headquarters.png',
+    screenWidth: 6.25,
+    aspect: 953 / 1024,
+    offsetX: -0.68,
+    offsetZ: 0.85,
+    pitch: 0.61, // ~35 deg fixed isometric pitch
+    aoRadiusX: 3.35,
+    aoRadiusZ: 2.55,
+    aoOffsetX: -0.75,
+    aoOffsetZ: -0.60,
+  },
+};
+
+const SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+let spriteContactAoMatCache = null;
+
+function getSpriteContactAoMaterial() {
+  if (spriteContactAoMatCache) return spriteContactAoMatCache;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 14, 64, 64, 62);
+  g.addColorStop(0.0, 'rgba(16, 26, 10, 0.42)');
+  g.addColorStop(0.55, 'rgba(16, 26, 10, 0.24)');
+  g.addColorStop(0.82, 'rgba(16, 26, 10, 0.08)');
+  g.addColorStop(1.0, 'rgba(16, 26, 10, 0.00)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  spriteContactAoMatCache = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
+  return spriteContactAoMatCache;
+}
+
+export async function tryLoadBuildingSprite(key) {
+  const spec = BUILDING_SPRITE_SPECS[key];
+  if (!spec) return null;
+  if (buildingSpriteCache.has(key)) return buildingSpriteCache.get(key);
+  const url = `${SPRITES_BASE_URL}${spec.file}?v=${ASSET_VERSION}`;
+  try {
+    const tex = await spriteTexLoader.loadAsync(url);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+    buildingSpriteCache.set(key, tex);
+    return tex;
+  } catch {
+    buildingSpriteCache.set(key, null);
+    return null;
+  }
+}
+
+export function hasLoadedBuildingSprite(key) {
+  return !!buildingSpriteCache.get(key);
+}
+
+export async function preloadBuildingSprites(keys = Object.keys(BUILDING_SPRITE_SPECS)) {
+  await Promise.allSettled(keys.map((k) => tryLoadBuildingSprite(k)));
+}
+
+function createBuildingSpriteMesh3D(type) {
+  const spec = BUILDING_SPRITE_SPECS[type];
+  const tex = buildingSpriteCache.get(type);
+  const g = new THREE.Group();
+  if (!spec || !tex) return g;
+
+  const w = spec.screenWidth;
+  const imgAspect = tex.image && tex.image.height ? tex.image.width / tex.image.height : spec.aspect;
+  const screenH = w / imgAspect;
+  // Compensate upright quad height for the fixed camera pitch so the PNG renders with zero foreshortening!
+  const planeH = screenH / Math.cos(spec.pitch);
+
+  const geo = new THREE.PlaneGeometry(w, planeH);
+  geo.translate(0, planeH * 0.5, 0);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    alphaTest: 0.22,
+    depthWrite: true,
+    side: THREE.FrontSide,
+    toneMapped: true,
+  });
+  const spriteMesh = new THREE.Mesh(geo, mat);
+  spriteMesh.position.set(spec.offsetX, -0.02, spec.offsetZ);
+  spriteMesh.castShadow = false;
+  spriteMesh.receiveShadow = false;
+  spriteMesh.userData.isSpritePlane = true;
+  g.add(spriteMesh);
+
+  // Soft elliptical contact shadow under the castle footprint for grounded 3D placement
+  const aoGeo = new THREE.PlaneGeometry(spec.aoRadiusX * 2, spec.aoRadiusZ * 2);
+  aoGeo.rotateX(-Math.PI / 2);
+  const aoMesh = new THREE.Mesh(aoGeo, getSpriteContactAoMaterial());
+  aoMesh.position.set(spec.aoOffsetX, 0.06, spec.aoOffsetZ);
+  aoMesh.renderOrder = 2;
+  aoMesh.userData.isContactShadow = true;
+  g.add(aoMesh);
+
+  // Lightweight invisible 3D shadow-caster proxy matching the castle silhouette
+  const proxyGrp = new THREE.Group();
+  proxyGrp.position.set(spec.aoOffsetX, 0, spec.aoOffsetZ);
+  proxyGrp.userData.isShadowProxy = true;
+  const addShadowMesh = (pGeo, px, py, pz) => {
+    const pm = new THREE.Mesh(pGeo, SHADOW_PROXY_MAT);
+    pm.position.set(px, py, pz);
+    pm.castShadow = true;
+    pm.receiveShadow = false;
+    pm.userData.isShadowProxy = true;
+    proxyGrp.add(pm);
+  };
+  // 4 corner turret cylinders
+  const turretPositions = [
+    [-2.0, -1.35, 0.56, 2.55],
+    [ 2.0, -1.35, 0.56, 2.55],
+    [-1.95, 1.35, 0.58, 2.75],
+    [ 1.95, 1.35, 0.58, 2.60],
+  ];
+  for (const [tx, tz, tr, th] of turretPositions) {
+    addShadowMesh(new THREE.CylinderGeometry(tr * 0.85, tr, th, 8), tx, th * 0.5, tz);
+  }
+  // Main keep box + outer curtain wall base
+  addShadowMesh(new THREE.BoxGeometry(3.4, 2.6, 2.2), -0.1, 1.3, -0.15);
+  addShadowMesh(new THREE.BoxGeometry(4.1, 1.35, 2.9), 0, 0.68, 0.05);
+  // Tall central clock tower cylinder
+  addShadowMesh(new THREE.CylinderGeometry(0.62, 0.72, 4.9, 8), 0.35, 2.45, -0.55);
+  g.add(proxyGrp);
+
+  return g;
+}
 
 // Attempt to load optional Tripo/Blender .glb (supports EXT_meshopt_compression natively!)
 export async function tryLoadGlb(key, targetHeight = 2.4, opts = {}) {
@@ -264,6 +409,7 @@ export function hasAnyTreeGlb() {
 }
 
 export async function preloadBuildingGlbs(keys = Object.keys(BUILDING_MODEL_SPECS)) {
+  await preloadBuildingSprites();
   const chunkSize = 4;
   for (let i = 0; i < keys.length; i += chunkSize) {
     const chunk = keys.slice(i, i + chunkSize);
@@ -277,9 +423,10 @@ export async function preloadBuildingGlbs(keys = Object.keys(BUILDING_MODEL_SPEC
 // Unified full asset preloader for the welcome/loading screen (zero placeholder flash!)
 export async function preloadAllAssets3D(onProgress = () => {}, preloadTerrainFn = null) {
   const buildingKeys = Object.keys(BUILDING_MODEL_SPECS);
+  const spriteKeys = Object.keys(BUILDING_SPRITE_SPECS);
   const treeKeys = Object.keys(TREE_MODEL_SPECS);
   const animalKeys = Object.keys(ANIMAL_MODEL_SPECS);
-  const total = (preloadTerrainFn ? 1 : 0) + buildingKeys.length + treeKeys.length + 2 + animalKeys.length;
+  const total = (preloadTerrainFn ? 1 : 0) + spriteKeys.length + buildingKeys.length + treeKeys.length + 2 + animalKeys.length;
   let done = 0;
   const tick = (label) => {
     done++;
@@ -291,6 +438,12 @@ export async function preloadAllAssets3D(onProgress = () => {}, preloadTerrainFn
     await preloadTerrainFn();
     tick('Terrain textures ready');
   }
+
+  // 2.5D PNG building sprites
+  await Promise.allSettled(spriteKeys.map(async (k) => {
+    await tryLoadBuildingSprite(k);
+    tick('Loading building sprites...');
+  }));
 
   // Buildings in small parallel batches
   for (let i = 0; i < buildingKeys.length; i += 5) {
@@ -853,6 +1006,9 @@ function attachBuildingProps(group, type) {
 }
 
 export function createBuildingMesh3D(type, state = 'active', progress = 1) {
+  if (state === 'active' && hasLoadedBuildingSprite(type)) {
+    return createBuildingSpriteMesh3D(type);
+  }
   const glb = state === 'active' ? getLoadedGlbClone(type) : null;
   if (glb) {
     const sails = glb.getObjectByName('MillSails');
