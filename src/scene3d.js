@@ -623,9 +623,9 @@ export function createScene3D(container, initialState, callbacks = {}) {
     );
     if (ghostType !== ui.placeType || ghostOk !== ok) {
       if (ghostGroup) scene.remove(ghostGroup);
-      ghostGroup = createBuildingMesh3D(ui.placeType, 'active', 1);
+      ghostGroup = createBuildingMesh3D(ui.placeType, 'active', 1, FACTION.PLAYER);
       ghostGroup.traverse((c) => {
-        if (c.userData?.isShadowProxy || c.userData?.isContactShadow) {
+        if (c.userData?.isShadowProxy || c.userData?.isContactShadow || c.userData?.isRooftopFlag) {
           c.visible = false;
           return;
         }
@@ -689,11 +689,11 @@ export function createScene3D(container, initialState, callbacks = {}) {
     for (const [id, bld] of state.buildings) {
       const stageBucket = bld.state === 'constructing' ? Math.floor((bld.buildProgress || 0) * 3) : 9;
       const assetMode = hasLoadedBuildingSprite(bld.type) ? 'spr' : (hasLoadedGlb(bld.type) ? 'glb' : 'proc');
-      const key = `${bld.type}:${bld.state}:${stageBucket}:${assetMode}`;
+      const key = `${bld.type}:${bld.state}:${stageBucket}:${assetMode}:${bld.faction}`;
       let rec = buildingMeshes.get(id);
       if (!rec || rec.stateKey !== key) {
         if (rec) scene.remove(rec.group);
-        const grp = createBuildingMesh3D(bld.type, bld.state, bld.buildProgress || 0);
+        const grp = createBuildingMesh3D(bld.type, bld.state, bld.buildProgress || 0, bld.faction);
         const p = gridTo3D(map, bld.x, bld.y);
         grp.position.set(p.x, p.y - 0.04, p.z);
         scene.add(grp);

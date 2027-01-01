@@ -97,6 +97,13 @@ export const BUILDING_SPRITE_SPECS = {
     aoRadiusZ: 2.55,
     aoOffsetX: -0.75,
     aoOffsetZ: -0.60,
+    rooftopFlags: [
+      { u: 541.5 / 953, v:  92 / 1024, scale: 1.06 }, // central clock tower
+      { u: 300.5 / 953, v: 222 / 1024, scale: 0.92 }, // upper-left turret
+      { u:  89.2 / 953, v: 430 / 1024, scale: 0.92 }, // far-left corner tower
+      { u: 854.5 / 953, v: 466 / 1024, scale: 0.92 }, // far-right corner tower
+      { u: 331.0 / 953, v: 621 / 1024, scale: 0.90 }, // front-bottom corner tower
+    ],
   },
 };
 
@@ -156,7 +163,7 @@ export async function preloadBuildingSprites(keys = Object.keys(BUILDING_SPRITE_
   await Promise.allSettled(keys.map((k) => tryLoadBuildingSprite(k)));
 }
 
-function createBuildingSpriteMesh3D(type) {
+function createBuildingSpriteMesh3D(type, faction = 0) {
   const spec = BUILDING_SPRITE_SPECS[type];
   const tex = buildingSpriteCache.get(type);
   const g = new THREE.Group();
@@ -184,6 +191,20 @@ function createBuildingSpriteMesh3D(type) {
   spriteMesh.receiveShadow = false;
   spriteMesh.userData.isSpritePlane = true;
   g.add(spriteMesh);
+
+  // Attach real-time shader-animated 3D waving rooftop pennants anchored to spire finials
+  if (Array.isArray(spec.rooftopFlags)) {
+    for (const rf of spec.rooftopFlags) {
+      // Clear full shader wind trough amplitude (~0.115 in -Z) so flags never clip behind the sprite plane!
+      const dz = 0.14;
+      const fx = spec.offsetX + (rf.u - 0.5) * w;
+      const fy = -0.02 + (1 - rf.v) * planeH - dz * Math.tan(spec.pitch);
+      const fz = spec.offsetZ + dz;
+      const fl = createRooftopFlag3D(faction, rf.scale ?? 1.0);
+      fl.position.set(fx, fy, fz);
+      g.add(fl);
+    }
+  }
 
   // Soft elliptical contact shadow under the castle footprint for grounded 3D placement
   const aoGeo = new THREE.PlaneGeometry(spec.aoRadiusX * 2, spec.aoRadiusZ * 2);
@@ -1005,9 +1026,9 @@ function attachBuildingProps(group, type) {
   }
 }
 
-export function createBuildingMesh3D(type, state = 'active', progress = 1) {
+export function createBuildingMesh3D(type, state = 'active', progress = 1, faction = 0) {
   if (state === 'active' && hasLoadedBuildingSprite(type)) {
-    return createBuildingSpriteMesh3D(type);
+    return createBuildingSpriteMesh3D(type, faction);
   }
   const glb = state === 'active' ? getLoadedGlbClone(type) : null;
   if (glb) {
@@ -2116,6 +2137,55 @@ function getWavingBannerMaterial(faction) {
 
 export function updateFlagWindTime(time) {
   flagWindUniform.value = time;
+}
+
+const rooftopPoleGeo = new THREE.CylinderGeometry(0.022, 0.030, 0.72, 8);
+rooftopPoleGeo.translate(0, 0.36, 0);
+const rooftopFinialGeo = new THREE.SphereGeometry(0.048, 8, 8);
+const rooftopPoleMat = new THREE.MeshStandardMaterial({ color: '#b57f38', roughness: 0.52, metalness: 0.24 });
+
+// Compact animated 3D rooftop pennant anchored onto a sprite building's spire finial
+export function createRooftopFlag3D(faction, scale = 1.0) {
+  const g = new THREE.Group();
+  g.userData.isRooftopFlag = true;
+
+  const pole = new THREE.Mesh(rooftopPoleGeo, rooftopPoleMat);
+  pole.castShadow = false;
+  pole.receiveShadow = false;
+  pole.userData.isRooftopFlag = true;
+  g.add(pole);
+
+  const finial = new THREE.Mesh(rooftopFinialGeo, MATS.gold);
+  finial.position.y = 0.74;
+  finial.castShadow = false;
+  finial.receiveShadow = false;
+  finial.userData.isRooftopFlag = true;
+  g.add(finial);
+
+  const cuffTop = new THREE.Mesh(flagCuffGeo, MATS.gold);
+  cuffTop.scale.setScalar(0.85);
+  cuffTop.position.y = 0.66;
+  cuffTop.castShadow = false;
+  cuffTop.userData.isRooftopFlag = true;
+
+  const cuffBot = new THREE.Mesh(flagCuffGeo, MATS.gold);
+  cuffBot.scale.setScalar(0.85);
+  cuffBot.position.y = 0.38;
+  cuffBot.castShadow = false;
+  cuffBot.userData.isRooftopFlag = true;
+  g.add(cuffTop, cuffBot);
+
+  const banner = new THREE.Mesh(flagBannerGeo, getWavingBannerMaterial(faction));
+  banner.position.set(0.022, 0.52, 0);
+  banner.scale.set(0.92, 0.88, 1.0);
+  banner.castShadow = false;
+  banner.receiveShadow = false;
+  banner.userData.isRooftopFlag = true;
+  g.add(banner);
+  g.userData.banner = banner;
+
+  g.scale.setScalar(scale);
+  return g;
 }
 
 // Create an animated 3D flag with waving cloth banner pinned tightly to the pole
