@@ -321,7 +321,7 @@ export function buildTerrain3D(map) {
 
         // Smooth painterly sand, rock, and snow (zero triangles)
         vec3 sandCol = vec3(0.46, 0.35, 0.18) * (0.95 + washB * 0.10) * (0.98 + paperTooth * 0.04);
-        vec3 rockCol = vec3(0.19, 0.21, 0.235) * (0.91 + washB * 0.18) * (0.97 + paperTooth * 0.06);
+        vec3 rockCol = vec3(0.225, 0.218, 0.208) * (0.91 + washB * 0.18) * (0.97 + paperTooth * 0.06);
         vec3 snowCol = vec3(0.62, 0.70, 0.80) * (0.96 + washA * 0.08);
 
         vec4 bw = max(vBiomeW, vec4(0.0));
