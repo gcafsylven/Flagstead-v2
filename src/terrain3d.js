@@ -2,7 +2,7 @@
 // organic building dirt yards, animated ocean shader, draped roads & borders.
 import * as THREE from 'three';
 import { BUILDING_DEFS, SITE_TYPE, TERRAIN, getNeighbors } from './constants.js';
-import { ELEV_Y, WATER_LEVEL, CELL_X, CELL_Z, getMapOrigin, gridTo3D, worldToGridFloat, sampleElevationGrid, sampleHeight3D } from './worldMath.js';
+import { ELEV_Y, WATER_LEVEL, CELL_X, CELL_Z, getMapOrigin, gridTo3D, hashInt, worldToGridFloat, sampleElevationGrid, sampleHeight3D } from './worldMath.js';
 import { ASSET_QUERY } from './version.js';
 
 const TERRAIN_TEX_BASE = new URL('../assets/textures/terrain/', import.meta.url).href;
@@ -657,25 +657,93 @@ export function buildTerrain3D(map) {
   };
 }
 
-// Shared organic dirt yard texture + material (blends every building warmly into surrounding grass!)
+// Shared organic irregular worn-earth courtyard material + perimeter dressing caches
 let yardDirtTex = null;
 let yardDirtMat = null;
+let yardStoneMat = null;
+let yardShrubMat = null;
+let yardTuftMat = null;
+
 function getYardDirtMaterial() {
   if (!yardDirtMat) {
-    const s = 128;
+    const s = 256;
     const c = document.createElement('canvas');
     c.width = s;
     c.height = s;
     const ctx = c.getContext('2d');
-    const g = ctx.createRadialGradient(s * 0.5, s * 0.5, s * 0.06, s * 0.5, s * 0.5, s * 0.48);
-    g.addColorStop(0.00, 'rgba(164, 142, 98, 0.48)');
-    g.addColorStop(0.52, 'rgba(130, 122, 78, 0.24)');
-    g.addColorStop(0.84, 'rgba(116, 112, 72, 0.08)');
-    g.addColorStop(1.00, 'rgba(116, 112, 72, 0.00)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, s, s);
+    const cx = s * 0.5;
+    const cy = s * 0.5;
+    let seed = 8243;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+    // Organic multi-lobe silhouette with a gentle SE doorway spill (+0.5, +0.866 => ~1.047 rad)
+    const drawOrganicLobe = (scale, ox, oy, fill) => {
+      ctx.beginPath();
+      const steps = 64;
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const lobes = 1.0 + 0.12 * Math.sin(a * 3.0) + 0.08 * Math.cos(a * 5.0 + 1.2) + 0.05 * Math.sin(a * 7.0 - 0.6);
+        const seDot = Math.max(0, Math.cos(a - 1.047));
+        const r = s * 0.42 * scale * lobes * (1.0 + Math.pow(seDot, 3.0) * 0.16);
+        const px = cx + ox + Math.cos(a) * r;
+        const py = cy + oy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+
+    ctx.filter = 'blur(8px)';
+    // Soft mossy grass-earth outer rim
+    drawOrganicLobe(1.04, 2, 4, 'rgba(104, 118, 62, 0.28)');
+    // Trampled mid-apron
+    drawOrganicLobe(0.84, 3, 6, 'rgba(150, 128, 86, 0.62)');
+    // Packed worn-earth core
+    drawOrganicLobe(0.62, 2, 5, 'rgba(176, 148, 102, 0.86)');
+    ctx.filter = 'none';
+
+    // Subtle painterly warm-sand & darker-loam blotches
+    for (let i = 0; i < 65; i++) {
+      const a = rnd() * Math.PI * 2;
+      const d = Math.pow(rnd(), 0.7) * s * 0.34;
+      const rx = 5 + rnd() * 14;
+      const ry = 3 + rnd() * 9;
+      ctx.fillStyle = rnd() < 0.48
+        ? `rgba(128, 106, 68, ${0.09 + rnd() * 0.09})`
+        : `rgba(206, 180, 130, ${0.09 + rnd() * 0.09})`;
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Faint curved trampled path streaks around the perimeter
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 7; i++) {
+      const a0 = rnd() * Math.PI * 2;
+      const r = s * (0.20 + rnd() * 0.14);
+      ctx.strokeStyle = `rgba(196, 170, 122, ${0.14 + rnd() * 0.10})`;
+      ctx.lineWidth = 3 + rnd() * 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, a0, a0 + 0.5 + rnd() * 0.55);
+      ctx.stroke();
+    }
+
+    // Subtle flat worn pebbles (zero harsh noise)
+    for (let i = 0; i < 36; i++) {
+      const a = rnd() * Math.PI * 2;
+      const d = Math.pow(rnd(), 0.72) * s * 0.33;
+      const v = 144 + Math.floor(rnd() * 38);
+      ctx.fillStyle = `rgba(${v}, ${v - 10}, ${v - 24}, ${0.34 + rnd() * 0.20})`;
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1.8 + rnd() * 2.4, 1.2 + rnd() * 1.6, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     yardDirtTex = new THREE.CanvasTexture(c);
     yardDirtTex.colorSpace = THREE.SRGBColorSpace;
+    yardDirtTex.anisotropy = 4;
     yardDirtMat = new THREE.MeshStandardMaterial({
       map: yardDirtTex,
       transparent: true,
@@ -690,9 +758,57 @@ function getYardDirtMaterial() {
   return yardDirtMat;
 }
 
+function getYardStoneMaterial() {
+  if (!yardStoneMat) {
+    yardStoneMat = new THREE.MeshStandardMaterial({ color: '#aba292', roughness: 0.92, metalness: 0.02 });
+  }
+  return yardStoneMat;
+}
+
+function getYardShrubMaterial() {
+  if (!yardShrubMat) {
+    yardShrubMat = new THREE.MeshStandardMaterial({ color: '#4c7c2c', roughness: 0.88, metalness: 0.0 });
+  }
+  return yardShrubMat;
+}
+
+function getYardTuftMaterial() {
+  if (!yardTuftMat) {
+    const s = 128;
+    const c = document.createElement('canvas');
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, s, s);
+    let seed = 3191;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let i = 0; i < 16; i++) {
+      const bx = 26 + rnd() * 76;
+      const tx = bx + (bx - 64) * 0.45 + (rnd() - 0.5) * 20;
+      const ty = 26 + rnd() * 56;
+      ctx.strokeStyle = rnd() < 0.5 ? '#4f842c' : '#6ca43c';
+      ctx.lineWidth = 4.5 + rnd() * 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx, 124);
+      ctx.quadraticCurveTo((bx + tx) * 0.5, ty + 28, tx, ty);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    yardTuftMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+      roughness: 0.92,
+    });
+  }
+  return yardTuftMat;
+}
+
 // Visual center offsets matching scaled-up BUILDING_MODEL_SPECS in models3d.js so dirt yards hug each building!
 const YARD_OFFSETS = {
-  headquarters: { radius: 4.10, back: 0.95, side: -0.35 },
+  headquarters: { radius: 4.55, back: 0.95, side: -0.35 },
   fortress:     { radius: 3.15, back: 0.45, side: 0.0 },
   farm:         { radius: 3.05, back: 0.40, side: 0.0 },
   storehouse:   { radius: 2.75, back: 0.35, side: 0.0 },
@@ -704,6 +820,10 @@ export function buildBuildingYardsMesh(state) {
   const group = new THREE.Group();
   const { map } = state;
   const mat = getYardDirtMaterial();
+  const stoneTransforms = [];
+  const tuftTransforms = [];
+  const shrubTransforms = [];
+  const seAng = Math.atan2(0.866, 0.5); // ~1.047 rad SE doorway direction
 
   for (const bld of state.buildings.values()) {
     const def = BUILDING_DEFS[bld.type];
@@ -736,8 +856,184 @@ export function buildBuildingYardsMesh(state) {
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
+    mesh.renderOrder = 0;
     group.add(mesh);
+
+    // Deterministic per-building ground dressing (stepping stones, perimeter tufts, corner shrubs)
+    const bHash = hashInt((bld.id || 1) * 97 + bld.x * 13 + bld.y * 29);
+    const flag = state.flags.get(bld.flagId);
+
+    // 1. Flat stepping-stone slabs along the doorway path toward the flag
+    if (flag) {
+      const fp = gridTo3D(map, flag.x, flag.y);
+      const stoneCnt = bld.type === 'headquarters' ? 4 : 3;
+      const startT = bld.type === 'headquarters' ? 0.24 : 0.30;
+      for (let k = 0; k < stoneCnt; k++) {
+        const sh = hashInt(bHash + k * 53);
+        const t = startT + (k / Math.max(1, stoneCnt - 1)) * (0.86 - startT);
+        const sideJit = (((sh & 255) / 255) - 0.5) * 0.26;
+        const dx = fp.x - base.x;
+        const dz = fp.z - base.z;
+        const dLen = Math.hypot(dx, dz) || 1;
+        const sx = base.x + dx * t + (-dz / dLen) * sideJit;
+        const sz = base.z + dz * t + (dx / dLen) * sideJit;
+        stoneTransforms.push({
+          x: sx,
+          y: sampleHeight3D(map, sx, sz) + 0.055,
+          z: sz,
+          ry: (((sh >>> 8) & 255) / 255) * Math.PI * 2,
+          sx: 0.32 + (((sh >>> 16) & 63) / 63) * 0.12,
+          sy: 0.06,
+          sz: 0.24 + (((sh >>> 22) & 63) / 63) * 0.10,
+        });
+      }
+    }
+
+    // 2. 2-3 weathered corner stones tucked along side edges of the yard
+    const cornerStoneCnt = 2 + (bHash & 1);
+    for (let k = 0; k < cornerStoneCnt; k++) {
+      const sh = hashInt(bHash + 311 + k * 71);
+      const ang = seAng + 1.15 + (k / cornerStoneCnt) * (Math.PI * 2 - 2.3) + (((sh & 255) / 255) - 0.5) * 0.35;
+      const dist = radius * (0.64 + (((sh >>> 8) & 63) / 63) * 0.20);
+      const sx = cx + Math.cos(ang) * dist;
+      const sz = cz + Math.sin(ang) * dist * 0.88;
+      stoneTransforms.push({
+        x: sx,
+        y: sampleHeight3D(map, sx, sz) + 0.052,
+        z: sz,
+        ry: (((sh >>> 12) & 255) / 255) * Math.PI * 2,
+        sx: 0.26 + (((sh >>> 4) & 63) / 63) * 0.14,
+        sy: 0.065,
+        sz: 0.20 + (((sh >>> 18) & 63) / 63) * 0.12,
+      });
+    }
+
+    // 3. 7-11 dainty perimeter grass tufts around the outer dirt-to-grass rim (avoiding ±0.55 rad SE doorway!)
+    const tuftCnt = 7 + (bHash % 5);
+    for (let k = 0; k < tuftCnt; k++) {
+      const sh = hashInt(bHash + 613 + k * 41);
+      const ang = (k / tuftCnt) * Math.PI * 2 + (((sh & 255) / 255) - 0.5) * 0.38;
+      let dAng = Math.atan2(Math.sin(ang - seAng), Math.cos(ang - seAng));
+      if (Math.abs(dAng) < 0.55) continue;
+      const dist = radius * (0.76 + (((sh >>> 8) & 63) / 63) * 0.22);
+      const tx = cx + Math.cos(ang) * dist;
+      const tz = cz + Math.sin(ang) * dist * 0.90;
+      tuftTransforms.push({
+        x: tx,
+        y: sampleHeight3D(map, tx, tz) - 0.01,
+        z: tz,
+        ry: (((sh >>> 12) & 255) / 255) * Math.PI * 2,
+        s: 0.72 + (((sh >>> 18) & 63) / 63) * 0.42,
+      });
+    }
+
+    // Extra subtle foreground tufts anchoring the 2.5D HQ PNG's bottom walls/barrels/well into 3D grass
+    if (bld.type === 'headquarters') {
+      const hqTufts = [
+        [-1.75, 0.92, 0.85],
+        [-0.85, 0.92, 0.78],
+        [-2.65, 0.55, 0.88],
+        [ 1.85, 0.45, 0.84],
+      ];
+      for (let k = 0; k < hqTufts.length; k++) {
+        const [ox, oz, sc] = hqTufts[k];
+        const tx = base.x + ox;
+        const tz = base.z + oz;
+        tuftTransforms.push({
+          x: tx,
+          y: sampleHeight3D(map, tx, tz) - 0.01,
+          z: tz,
+          ry: 0.4 + k * 1.1,
+          s: sc,
+        });
+      }
+    }
+
+    // 4. 2-3 compact garden corner shrubs at side/back yard corners (avoiding doorway & HQ sprite plane)
+    const shrubCnt = 2 + ((bHash >>> 3) & 1);
+    const shrubAngles = bld.type === 'headquarters'
+      ? [2.62, 3.65, -0.32]
+      : [seAng + 1.85, seAng + 3.25, seAng - 1.55];
+    for (let k = 0; k < shrubCnt; k++) {
+      const sh = hashInt(bHash + 997 + k * 83);
+      const ang = shrubAngles[k % shrubAngles.length] + (((sh & 255) / 255) - 0.5) * 0.25;
+      const dist = radius * (bld.type === 'headquarters' ? 0.74 : 0.68) + (((sh >>> 8) & 63) / 63) * 0.28;
+      const bx = cx + Math.cos(ang) * dist;
+      const bz = cz + Math.sin(ang) * dist * 0.88;
+      // Keep clear of HQ upright sprite plane near z ≈ base.z + 0.85
+      if (bld.type === 'headquarters' && Math.abs(bz - (base.z + 0.85)) < 0.75 && Math.abs(bx - (base.x - 0.68)) < 3.0) {
+        continue;
+      }
+      shrubTransforms.push({
+        x: bx,
+        y: sampleHeight3D(map, bx, bz) + 0.08,
+        z: bz,
+        ry: (((sh >>> 12) & 255) / 255) * Math.PI * 2,
+        s: 0.82 + (((sh >>> 18) & 63) / 63) * 0.42,
+      });
+    }
   }
+
+  const dummy = new THREE.Object3D();
+
+  // Instanced flat stepping stones (fresh geo per rebuild so clearGroup disposes cleanly!)
+  if (stoneTransforms.length > 0) {
+    const stoneGeo = new THREE.CylinderGeometry(0.46, 0.52, 1.0, 6);
+    const stoneInst = new THREE.InstancedMesh(stoneGeo, getYardStoneMaterial(), stoneTransforms.length);
+    stoneTransforms.forEach((st, idx) => {
+      dummy.position.set(st.x, st.y, st.z);
+      dummy.rotation.set(0, st.ry, 0);
+      dummy.scale.set(st.sx, st.sy, st.sz);
+      dummy.updateMatrix();
+      stoneInst.setMatrixAt(idx, dummy.matrix);
+    });
+    stoneInst.receiveShadow = true;
+    stoneInst.frustumCulled = false;
+    stoneInst.renderOrder = 2;
+    group.add(stoneInst);
+  }
+
+  // Instanced perimeter crossed grass tufts
+  if (tuftTransforms.length > 0) {
+    const tGeo1 = new THREE.PlaneGeometry(0.34, 0.28);
+    tGeo1.translate(0, 0.13, 0);
+    const tGeo2 = new THREE.PlaneGeometry(0.34, 0.28);
+    tGeo2.translate(0, 0.13, 0);
+    const tMat = getYardTuftMaterial();
+    const tInst1 = new THREE.InstancedMesh(tGeo1, tMat, tuftTransforms.length);
+    const tInst2 = new THREE.InstancedMesh(tGeo2, tMat, tuftTransforms.length);
+    tuftTransforms.forEach((tf, idx) => {
+      dummy.position.set(tf.x, tf.y, tf.z);
+      dummy.rotation.set(0, tf.ry, 0);
+      dummy.scale.setScalar(tf.s);
+      dummy.updateMatrix();
+      tInst1.setMatrixAt(idx, dummy.matrix);
+      dummy.rotation.set(0, tf.ry + Math.PI * 0.5, 0);
+      dummy.updateMatrix();
+      tInst2.setMatrixAt(idx, dummy.matrix);
+    });
+    tInst1.frustumCulled = false;
+    tInst2.frustumCulled = false;
+    group.add(tInst1, tInst2);
+  }
+
+  // Instanced compact rounded corner shrubs
+  if (shrubTransforms.length > 0) {
+    const shrubGeo = new THREE.DodecahedronGeometry(0.24, 1);
+    const shrubInst = new THREE.InstancedMesh(shrubGeo, getYardShrubMaterial(), shrubTransforms.length);
+    shrubTransforms.forEach((sb, idx) => {
+      dummy.position.set(sb.x, sb.y, sb.z);
+      dummy.rotation.set(0, sb.ry, 0);
+      dummy.scale.set(1.15 * sb.s, 0.72 * sb.s, 1.05 * sb.s);
+      dummy.updateMatrix();
+      shrubInst.setMatrixAt(idx, dummy.matrix);
+    });
+    shrubInst.castShadow = true;
+    shrubInst.receiveShadow = true;
+    shrubInst.frustumCulled = false;
+    group.add(shrubInst);
+  }
+
   return group;
 }
 
@@ -764,11 +1060,11 @@ function createRoadTexture(isStone) {
     // Clean stylized warm golden-ochre footpath grounding naturally into deeper green meadow
     const grad = ctx.createLinearGradient(0, 0, w, 0);
     grad.addColorStop(0.00, 'rgba(168, 142, 96, 0.00)');
-    grad.addColorStop(0.12, 'rgba(168, 142, 96, 0.80)');
-    grad.addColorStop(0.26, 'rgba(190, 164, 116, 0.94)');
-    grad.addColorStop(0.50, 'rgba(196, 170, 122, 0.95)');
-    grad.addColorStop(0.74, 'rgba(190, 164, 116, 0.94)');
-    grad.addColorStop(0.88, 'rgba(168, 142, 96, 0.80)');
+    grad.addColorStop(0.14, 'rgba(168, 142, 96, 0.68)');
+    grad.addColorStop(0.28, 'rgba(190, 164, 116, 0.94)');
+    grad.addColorStop(0.50, 'rgba(196, 170, 122, 0.96)');
+    grad.addColorStop(0.72, 'rgba(190, 164, 116, 0.94)');
+    grad.addColorStop(0.86, 'rgba(168, 142, 96, 0.68)');
     grad.addColorStop(1.00, 'rgba(168, 142, 96, 0.00)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
@@ -848,10 +1144,10 @@ function createRoundJunctionMaterial(isStone) {
 
   if (!isStone) {
     // 360° clean warm golden-ochre junction pad blending seamlessly into footpaths
-    const g = ctx.createRadialGradient(cx, cy, s * 0.10, cx, cy, s * 0.47);
-    g.addColorStop(0.0, 'rgba(196, 170, 122, 0.95)');
-    g.addColorStop(0.62, 'rgba(186, 160, 112, 0.90)');
-    g.addColorStop(0.86, 'rgba(168, 142, 96, 0.72)');
+    const g = ctx.createRadialGradient(cx, cy, s * 0.08, cx, cy, s * 0.48);
+    g.addColorStop(0.0, 'rgba(196, 170, 122, 0.96)');
+    g.addColorStop(0.56, 'rgba(186, 160, 112, 0.90)');
+    g.addColorStop(0.82, 'rgba(168, 142, 96, 0.56)');
     g.addColorStop(1.0, 'rgba(168, 142, 96, 0.00)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, s, s);
@@ -1005,13 +1301,13 @@ export function buildRoadsMesh(state) {
       x: bld.x + (flag.x - bld.x) * (bld.type === 'headquarters' ? 0.16 : 0.22),
       y: bld.y + (flag.y - bld.y) * (bld.type === 'headquarters' ? 0.16 : 0.22),
     };
-    buildRibbon([stubStart, { x: flag.x, y: flag.y }], dirtMat, 0.27, 0.071);
+    buildRibbon([stubStart, { x: flag.x, y: flag.y }], dirtMat, bld.type === 'headquarters' ? 0.38 : 0.31, 0.071);
   }
 
   // Pass 2: Regular dirt roads (drawn under cobblestone main roads)
   for (const road of state.roads.values()) {
     if (!road.path || road.path.length < 2 || road.isUpgraded) continue;
-    buildRibbon(road.path, dirtMat, 0.30, 0.072);
+    buildRibbon(road.path, dirtMat, 0.34, 0.072);
   }
 
   // Pass 3: Upgraded cobblestone main roads (drawn cleanly over dirt stubs & side paths!)
