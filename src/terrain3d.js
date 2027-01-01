@@ -807,19 +807,20 @@ function getYardTuftMaterial() {
 }
 
 // Visual center offsets matching scaled-up BUILDING_MODEL_SPECS in models3d.js so dirt yards hug each building!
-const YARD_OFFSETS = {
-  headquarters: { radius: 4.55, back: 0.95, side: -0.35 },
-  fortress:     { radius: 3.15, back: 0.45, side: 0.0 },
-  farm:         { radius: 3.05, back: 0.40, side: 0.0 },
-  storehouse:   { radius: 2.75, back: 0.35, side: 0.0 },
-  pigfarm:      { radius: 2.85, back: 0.35, side: 0.0 },
-  donkeyfarm:   { radius: 2.85, back: 0.35, side: 0.0 },
+export const YARD_OFFSETS = {
+  headquarters: { radius: 3.15, back: 1.48, side: -0.24, scaleX: 1.15, scaleZ: 0.80 },
+  fortress:     { radius: 3.15, back: 0.45, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
+  farm:         { radius: 3.05, back: 0.40, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
+  storehouse:   { radius: 2.75, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
+  pigfarm:      { radius: 2.85, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
+  donkeyfarm:   { radius: 2.85, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0 },
 };
 
-export function buildBuildingYardsMesh(state) {
+export function buildBuildingYardsMesh(state, opts = {}) {
   const group = new THREE.Group();
   const { map } = state;
   const mat = getYardDirtMaterial();
+  const showSteppingStones = opts.showSteppingStones !== false;
   const stoneTransforms = [];
   const tuftTransforms = [];
   const shrubTransforms = [];
@@ -827,22 +828,26 @@ export function buildBuildingYardsMesh(state) {
 
   for (const bld of state.buildings.values()) {
     const def = BUILDING_DEFS[bld.type];
-    const preset = YARD_OFFSETS[bld.type];
-    const radius = preset
-      ? preset.radius
-      : def?.size === SITE_TYPE.LARGE ? 2.75
+    const basePreset = YARD_OFFSETS[bld.type];
+    const override = opts.yardOverrides?.[bld.type];
+    const preset = (basePreset || override) ? { ...basePreset, ...override } : null;
+    const radius = preset?.radius ?? (
+      def?.size === SITE_TYPE.LARGE ? 2.75
         : def?.size === SITE_TYPE.MEDIUM ? 2.28
           : def?.size === SITE_TYPE.MINE ? 2.08
-            : 1.92;
+            : 1.92
+    );
     const back = preset?.back || 0;
     const side = preset?.side || 0;
+    const scaleX = preset?.scaleX || 1;
+    const scaleZ = preset?.scaleZ || 1;
 
     const base = gridTo3D(map, bld.x, bld.y);
     const cx = base.x + (-0.5 * back + 0.866 * side);
     const cz = base.z + (-0.866 * back - 0.5 * side);
 
-    const w = radius * 2.12;
-    const d = radius * 1.92;
+    const w = radius * 2.12 * scaleX;
+    const d = radius * 1.92 * scaleZ;
     const geo = new THREE.PlaneGeometry(w, d, 6, 6);
     geo.rotateX(-Math.PI / 2);
 
@@ -864,7 +869,7 @@ export function buildBuildingYardsMesh(state) {
     const flag = state.flags.get(bld.flagId);
 
     // 1. Flat stepping-stone slabs along the doorway path toward the flag
-    if (flag) {
+    if (flag && showSteppingStones) {
       const fp = gridTo3D(map, flag.x, flag.y);
       const stoneCnt = bld.type === 'headquarters' ? 4 : 3;
       const startT = bld.type === 'headquarters' ? 0.24 : 0.30;
@@ -895,8 +900,8 @@ export function buildBuildingYardsMesh(state) {
       const sh = hashInt(bHash + 311 + k * 71);
       const ang = seAng + 1.15 + (k / cornerStoneCnt) * (Math.PI * 2 - 2.3) + (((sh & 255) / 255) - 0.5) * 0.35;
       const dist = radius * (0.64 + (((sh >>> 8) & 63) / 63) * 0.20);
-      const sx = cx + Math.cos(ang) * dist;
-      const sz = cz + Math.sin(ang) * dist * 0.88;
+      const sx = cx + Math.cos(ang) * dist * scaleX;
+      const sz = cz + Math.sin(ang) * dist * 0.88 * scaleZ;
       stoneTransforms.push({
         x: sx,
         y: sampleHeight3D(map, sx, sz) + 0.052,
@@ -916,8 +921,8 @@ export function buildBuildingYardsMesh(state) {
       let dAng = Math.atan2(Math.sin(ang - seAng), Math.cos(ang - seAng));
       if (Math.abs(dAng) < 0.55) continue;
       const dist = radius * (0.76 + (((sh >>> 8) & 63) / 63) * 0.22);
-      const tx = cx + Math.cos(ang) * dist;
-      const tz = cz + Math.sin(ang) * dist * 0.90;
+      const tx = cx + Math.cos(ang) * dist * scaleX;
+      const tz = cz + Math.sin(ang) * dist * 0.90 * scaleZ;
       tuftTransforms.push({
         x: tx,
         y: sampleHeight3D(map, tx, tz) - 0.01,
@@ -927,7 +932,7 @@ export function buildBuildingYardsMesh(state) {
       });
     }
 
-    // Extra subtle foreground tufts anchoring the 2.5D HQ PNG's bottom walls/barrels/well into 3D grass
+    // Extra subtle foreground tufts anchoring the 2.5D HQ PNG's bottom walls/barrels/tiles into 3D grass
     if (bld.type === 'headquarters') {
       const hqTufts = [
         [-1.75, 0.92, 0.85],
@@ -958,8 +963,8 @@ export function buildBuildingYardsMesh(state) {
       const sh = hashInt(bHash + 997 + k * 83);
       const ang = shrubAngles[k % shrubAngles.length] + (((sh & 255) / 255) - 0.5) * 0.25;
       const dist = radius * (bld.type === 'headquarters' ? 0.74 : 0.68) + (((sh >>> 8) & 63) / 63) * 0.28;
-      const bx = cx + Math.cos(ang) * dist;
-      const bz = cz + Math.sin(ang) * dist * 0.88;
+      const bx = cx + Math.cos(ang) * dist * scaleX;
+      const bz = cz + Math.sin(ang) * dist * 0.88 * scaleZ;
       // Keep clear of HQ upright sprite plane near z ≈ base.z + 0.85
       if (bld.type === 'headquarters' && Math.abs(bz - (base.z + 0.85)) < 0.75 && Math.abs(bx - (base.x - 0.68)) < 3.0) {
         continue;

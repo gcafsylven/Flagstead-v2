@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <title>Flagstead 3D — Instant Look-Dev Preview</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #263622; font-family: system-ui, -apple-system, sans-serif; color: #f4ead6; }
+    #viewport { position: fixed; inset: 0; }
+    #ld-badge {
+      position: fixed; top: 12px; left: 12px; z-index: 20;
+      padding: 6px 12px; border-radius: 10px;
+      background: rgba(28, 22, 16, 0.84); border: 1px solid rgba(201, 166, 100, 0.45);
+      font-size: 12px; letter-spacing: 0.03em; backdrop-filter: blur(8px);
+      display: flex; align-items: center; gap: 10px;
+    }
+    #ld-badge strong { color: #ffd982; }
+    #ld-badge a { color: #8ad3ff; text-decoration: none; }
+    #ld-badge a:hover { text-decoration: underline; }
+    #ld-toggle-btn {
+      position: fixed; top: 12px; right: 12px; z-index: 30;
+      padding: 6px 11px; border-radius: 8px; border: 1px solid rgba(201, 166, 100, 0.55);
+      background: rgba(28, 22, 16, 0.88); color: #ffd982; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    #lookdev-panel {
+      position: fixed; top: 48px; right: 12px; z-index: 25;
+      width: 268px; max-height: calc(100vh - 64px); overflow-y: auto;
+      padding: 12px; border-radius: 12px;
+      background: rgba(26, 20, 14, 0.88); border: 1px solid rgba(201, 166, 100, 0.48);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42); backdrop-filter: blur(10px);
+      font-size: 12px; display: flex; flex-direction: column; gap: 10px;
+    }
+    #lookdev-panel.hidden { display: none; }
+    .ld-sec { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(201, 166, 100, 0.22); }
+    .ld-sec:first-child { padding-top: 0; border-top: none; }
+    .ld-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #c9a664; }
+    select, button {
+      font-family: inherit; font-size: 12px; border-radius: 7px;
+      border: 1px solid rgba(201, 166, 100, 0.4); background: rgba(46, 36, 26, 0.92); color: #f4ead6;
+      padding: 5px 8px; cursor: pointer;
+    }
+    button:hover { background: rgba(74, 58, 38, 0.95); }
+    .ld-row { display: grid; grid-template-columns: 58px 1fr 40px; align-items: center; gap: 6px; }
+    .ld-row input[type="range"] { width: 100%; accent-color: #d9a74c; }
+    .ld-val { text-align: right; font-variant-numeric: tabular-nums; color: #ffd982; font-size: 11px; }
+    .ld-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .ld-checks label { display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 11px; user-select: none; }
+    .ld-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    #ld-snippet {
+      font-family: ui-monospace, SFMono-Regular, monospace; font-size: 10px; line-height: 1.35;
+      background: rgba(14, 11, 8, 0.72); border: 1px solid rgba(201, 166, 100, 0.2);
+      border-radius: 6px; padding: 6px; color: #b9e29c; white-space: pre-wrap; word-break: break-all;
+    }
+    #ld-hint {
+      position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 15;
+      padding: 4px 10px; border-radius: 8px; background: rgba(20, 16, 12, 0.65);
+      font-size: 11px; color: rgba(244, 234, 214, 0.82); pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="ld-badge">
+    <strong>LOOK-DEV PREVIEW</strong>
+    <span id="ld-status">Loading…</span>
+    <a href="./index.html">Open Full Game</a>
+  </div>
+  <button id="ld-toggle-btn">Panel</button>
+  <aside id="lookdev-panel">
+    <div class="ld-sec">
+      <div class="ld-title">Building</div>
+      <select id="ld-building">
+        <option value="headquarters" selected>Headquarters (2.5D PNG)</option>
+        <option value="woodcutter">Woodcutter</option>
+        <option value="forester">Forester</option>
+        <option value="quarry">Quarry</option>
+        <option value="sawmill">Sawmill</option>
+        <option value="mill">Windmill</option>
+        <option value="bakery">Bakery</option>
+        <option value="farm">Farm</option>
+        <option value="well">Well</option>
+        <option value="guardhouse">Guardhouse</option>
+        <option value="fortress">Fortress</option>
+        <option value="storehouse">Storehouse</option>
+      </select>
+    </div>
+
+    <div class="ld-sec">
+      <div class="ld-title">Dirt Yard Tuning (Live)</div>
+      <div class="ld-row"><span>Radius</span><input id="sl-radius" type="range" min="1.2" max="5.5" step="0.05" /><span class="ld-val" id="val-radius"></span></div>
+      <div class="ld-row"><span>Back</span><input id="sl-back" type="range" min="-1.0" max="3.0" step="0.05" /><span class="ld-val" id="val-back"></span></div>
+      <div class="ld-row"><span>Side</span><input id="sl-side" type="range" min="-2.0" max="2.0" step="0.05" /><span class="ld-val" id="val-side"></span></div>
+      <div class="ld-row"><span>Scale X</span><input id="sl-scalex" type="range" min="0.5" max="1.8" step="0.02" /><span class="ld-val" id="val-scalex"></span></div>
+      <div class="ld-row"><span>Scale Z</span><input id="sl-scalez" type="range" min="0.4" max="1.8" step="0.02" /><span class="ld-val" id="val-scalez"></span></div>
+      <div id="ld-snippet"></div>
+      <div class="ld-btns">
+        <button id="btn-copy">Copy Offset</button>
+        <button id="btn-reset-yard">Reset Yard</button>
+      </div>
+    </div>
+
+    <div class="ld-sec">
+      <div class="ld-title">Scene Toggles</div>
+      <div class="ld-checks">
+        <label><input id="chk-flag" type="checkbox" checked /> Flag</label>
+        <label><input id="chk-road" type="checkbox" checked /> Road Stub</label>
+        <label><input id="chk-stones" type="checkbox" checked /> Stones</label>
+        <label><input id="chk-nature" type="checkbox" checked /> Trees/Rocks</label>
+        <label><input id="chk-proxy" type="checkbox" /> Shadow Wire</label>
+      </div>
+    </div>
+
+    <div class="ld-sec">
+      <div class="ld-btns">
+        <button id="btn-reload">Reload Sprite</button>
+        <button id="btn-reset-cam">Reset Cam (R)</button>
+      </div>
+    </div>
+  </aside>
+  <div id="ld-hint">Drag: Pan · Scroll: Zoom · R: Reset Camera</div>
+  <script type="module" src="./src/preview3d.js"></script>
+</body>
+</html>

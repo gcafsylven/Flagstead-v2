@@ -160,6 +160,45 @@ export function hasLoadedBuildingSprite(key) {
   return !!buildingSpriteCache.get(key);
 }
 
+// Hot-reload a 2.5D building PNG sprite (and its shadow proxy GLB) for rapid look-dev iteration
+export async function reloadBuildingSprite(key) {
+  const spec = BUILDING_SPRITE_SPECS[key];
+  if (!spec) return null;
+  const oldTex = buildingSpriteCache.get(key);
+  if (oldTex && oldTex.dispose) oldTex.dispose();
+  buildingSpriteCache.delete(key);
+  const ts = Date.now();
+  try {
+    const tex = await spriteTexLoader.loadAsync(`${SPRITES_BASE_URL}${spec.file}?t=${ts}`);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+    buildingSpriteCache.set(key, tex);
+    if (spec.shadowGlb) {
+      shadowGlbCache.delete(spec.shadowGlb);
+      try {
+        const gltf = await gltfLoader.loadAsync(`${MODELS_BASE_URL}${spec.shadowGlb}.glb?t=${ts}`);
+        const root = gltf.scene;
+        root.traverse((c) => {
+          if (c.isMesh) {
+            c.material = SHADOW_PROXY_MAT;
+            c.castShadow = true;
+            c.receiveShadow = false;
+            c.userData.isShadowProxy = true;
+          }
+        });
+        shadowGlbCache.set(spec.shadowGlb, root);
+      } catch { /* ignore */ }
+    }
+    return tex;
+  } catch {
+    buildingSpriteCache.set(key, null);
+    return null;
+  }
+}
+
 export async function tryLoadShadowGlb(key) {
   if (!key) return null;
   if (shadowGlbCache.has(key)) return shadowGlbCache.get(key);
