@@ -259,7 +259,7 @@ function createBuildingSpriteMesh3D(type, faction = 0) {
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     transparent: true,
-    alphaTest: 0.22,
+    alphaTest: 0.08,
     depthWrite: true,
     side: THREE.FrontSide,
     toneMapped: true,

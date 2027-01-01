@@ -728,32 +728,29 @@ function getYardDirtMaterial() {
       targetCtx.closePath();
     };
 
-    // Keep blur very tight (2.5px) so the courtyard reads clearly square and rough-edged
-    ctx.filter = 'blur(2.5px)';
-    // Outer mossy-loam rough transition rim
-    traceRoughSquare(ctx, s * 0.445, s * 0.058, 12.0, 0.3);
-    ctx.fillStyle = 'rgba(92, 102, 52, 0.56)';
+    // Tightly eroded soil silhouette — strong under the building core, broken into rough irregular patches outward
+    ctx.filter = 'blur(6px)';
+    // Sparse mossy-loam outer wear patches (zero continuous rectangular frame!)
+    traceRoughSquare(ctx, s * 0.43, s * 0.11, 24.0, 0.3);
+    ctx.fillStyle = 'rgba(104, 108, 56, 0.28)';
     ctx.fill();
-    // Coarse trampled earth mid-square
-    traceRoughSquare(ctx, s * 0.415, s * 0.052, 10.0, 1.9);
-    ctx.fillStyle = 'rgba(138, 114, 74, 0.86)';
+    traceRoughSquare(ctx, s * 0.38, s * 0.095, 20.0, 1.9);
+    ctx.fillStyle = 'rgba(136, 114, 72, 0.60)';
     ctx.fill();
-    // Packed ochre/umber rough dirt core
-    traceRoughSquare(ctx, s * 0.372, s * 0.048, 8.5, 3.7);
-    ctx.fillStyle = 'rgba(162, 132, 86, 0.96)';
+    traceRoughSquare(ctx, s * 0.31, s * 0.085, 16.0, 3.7);
+    ctx.fillStyle = 'rgba(154, 128, 84, 0.88)';
     ctx.fill();
     ctx.filter = 'none';
 
-    // Tiny jagged earthy-olive edge nibbles around the outer square perimeter
-    for (let i = 0; i < 64; i++) {
-      const side = i % 4;
-      const t = (rnd() - 0.5) * 0.84;
-      const off = 0.41 + (rnd() - 0.45) * 0.05;
-      const px = cx + (side === 0 ? t : side === 1 ? off : side === 2 ? t : -off) * s;
-      const py = cy + (side === 0 ? -off : side === 1 ? t : side === 2 ? off : t) * s;
-      ctx.fillStyle = rnd() < 0.5 ? 'rgba(96, 86, 48, 0.42)' : 'rgba(128, 106, 66, 0.46)';
+    // Irregular bare-earth wear lobes breaking up the square perimeter organically
+    for (let i = 0; i < 42; i++) {
+      const a = rnd() * Math.PI * 2;
+      const dist = s * (0.20 + rnd() * 0.22);
+      const px = cx + Math.cos(a) * dist;
+      const py = cy + Math.sin(a) * dist;
+      ctx.fillStyle = rnd() < 0.5 ? 'rgba(128, 106, 68, 0.36)' : 'rgba(156, 132, 88, 0.30)';
       ctx.beginPath();
-      ctx.ellipse(px, py, 4 + rnd() * 9, 3 + rnd() * 6, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.ellipse(px, py, 12 + rnd() * 24, 8 + rnd() * 18, rnd() * Math.PI, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -861,6 +858,38 @@ function getYardDirtMaterial() {
       bctx.ellipse(px, py, rx * 0.96, ry * 0.96, rot, 0, Math.PI * 2);
       bctx.fill();
     }
+
+    // Erode organic meadow-grass pockets back out around the mid-to-outer perimeter
+    // so the REAL 3D green grass pokes straight through the thinning dirt — zero "doormat" edge!
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.filter = 'blur(3.5px)';
+    for (let i = 0; i < 92; i++) {
+      const a = rnd() * Math.PI * 2;
+      // Keep cutouts strictly along outer mid-ring (strongest at edges, leaving core intact)
+      const dist = s * (0.29 + Math.pow(rnd(), 0.72) * 0.21);
+      const px = cx + Math.cos(a) * dist;
+      const py = cy + Math.sin(a) * dist;
+      const rx = 8 + rnd() * 20;
+      const ry = 6 + rnd() * 14;
+      const strength = Math.min(0.95, 0.35 + ((dist / s - 0.28) / 0.16) * 0.65);
+      ctx.fillStyle = `rgba(0, 0, 0, ${strength})`;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Smaller crisp nibbles breaking up remaining straight stretches
+    ctx.filter = 'blur(1.2px)';
+    for (let i = 0; i < 120; i++) {
+      const a = rnd() * Math.PI * 2;
+      const dist = s * (0.31 + rnd() * 0.19);
+      const px = cx + Math.cos(a) * dist;
+      const py = cy + Math.sin(a) * dist;
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.42 + rnd() * 0.50})`;
+      ctx.beginPath();
+      ctx.ellipse(px, py, 3 + rnd() * 8, 2 + rnd() * 6, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.filter = 'none';
     ctx.restore();
 
     yardDirtTex = new THREE.CanvasTexture(c);
@@ -873,10 +902,10 @@ function getYardDirtMaterial() {
     yardDirtMat = new THREE.MeshStandardMaterial({
       map: yardDirtTex,
       bumpMap: yardDirtBumpTex,
-      bumpScale: 0.08,
+      bumpScale: 0.065,
       transparent: true,
       depthWrite: false,
-      roughness: 0.98,
+      roughness: 0.99,
       metalness: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -936,7 +965,7 @@ function getYardTuftMaterial() {
 
 // Visual center offsets matching scaled-up BUILDING_MODEL_SPECS in models3d.js so dirt yards hug each building!
 export const YARD_OFFSETS = {
-  headquarters: { radius: 3.05, back: 1.48, side: -0.26, scaleX: 1.12, scaleZ: 0.88, rot: 0.52 },
+  headquarters: { radius: 2.75, back: 1.50, side: -0.22, scaleX: 1.12, scaleZ: 0.84, rot: 0.52 },
   fortress:     { radius: 3.15, back: 0.45, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
   farm:         { radius: 3.05, back: 0.40, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },
   storehouse:   { radius: 2.75, back: 0.35, side: 0.0,   scaleX: 1.0,  scaleZ: 1.0,  rot: 0.0 },

@@ -158,6 +158,7 @@ const chkRoad = document.getElementById('chk-road');
 const chkStones = document.getElementById('chk-stones');
 const chkNature = document.getElementById('chk-nature');
 const chkProxy = document.getElementById('chk-proxy');
+const chkYard = document.getElementById('chk-yard');
 const selBuilding = document.getElementById('ld-building');
 const snippetEl = document.getElementById('ld-snippet');
 
@@ -196,11 +197,15 @@ function rebuildYardsAndRoad() {
   disposeGroup(yardsGroup);
   disposeGroup(roadsGroup);
   const st = makeState();
-  yardsGroup = buildBuildingYardsMesh(st, {
-    yardOverrides,
-    showSteppingStones: chkStones.checked,
-  });
-  scene.add(yardsGroup);
+  if (chkYard.checked) {
+    yardsGroup = buildBuildingYardsMesh(st, {
+      yardOverrides,
+      showSteppingStones: chkStones.checked,
+    });
+    scene.add(yardsGroup);
+  } else {
+    yardsGroup = null;
+  }
   if (chkRoad.checked) {
     roadsGroup = buildRoadsMesh(st);
     scene.add(roadsGroup);
@@ -279,6 +284,7 @@ chkRoad.addEventListener('change', rebuildYardsAndRoad);
 chkStones.addEventListener('change', rebuildYardsAndRoad);
 chkNature.addEventListener('change', () => { if (natureGroup) natureGroup.visible = chkNature.checked; });
 chkProxy.addEventListener('change', applyShadowProxyWire);
+chkYard.addEventListener('change', rebuildYardsAndRoad);
 
 document.getElementById('btn-reload').addEventListener('click', async () => {
   statusEl.textContent = 'Reloading…';
