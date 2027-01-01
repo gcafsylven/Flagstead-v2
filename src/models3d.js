@@ -117,10 +117,10 @@ function getSpriteContactAoMaterial() {
   c.height = 128;
   const ctx = c.getContext('2d');
   const g = ctx.createRadialGradient(64, 64, 14, 64, 64, 62);
-  g.addColorStop(0.0, 'rgba(16, 26, 10, 0.42)');
-  g.addColorStop(0.55, 'rgba(16, 26, 10, 0.24)');
-  g.addColorStop(0.82, 'rgba(16, 26, 10, 0.08)');
-  g.addColorStop(1.0, 'rgba(16, 26, 10, 0.00)');
+  g.addColorStop(0.0, 'rgba(14, 28, 10, 0.48)');
+  g.addColorStop(0.55, 'rgba(14, 28, 10, 0.28)');
+  g.addColorStop(0.82, 'rgba(14, 28, 10, 0.10)');
+  g.addColorStop(1.0, 'rgba(14, 28, 10, 0.00)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(c);
@@ -2663,7 +2663,7 @@ function createGroundCardTexture(kind) {
     const bx = 26 + rnd() * 76;
     const tx = bx + (bx - 64) * 0.45 + (rnd() - 0.5) * 20;
     const ty = kind === 'flowers' ? 28 + rnd() * 44 : 26 + rnd() * 56;
-    ctx.strokeStyle = rnd() < 0.5 ? '#68a336' : '#8bc44c';
+    ctx.strokeStyle = rnd() < 0.5 ? '#4f842c' : '#6ca43c';
     ctx.lineWidth = 4.5 + rnd() * 3;
     ctx.lineCap = 'round';
     ctx.beginPath();

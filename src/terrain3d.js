@@ -267,59 +267,54 @@ export function buildTerrain3D(map) {
         }
         float tFbm(vec2 p) {
           float v = 0.0;
-          float a = 0.55;
+          float a = 0.52;
           mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-          for (int i = 0; i < 2; i++) {
+          for (int i = 0; i < 3; i++) {
             v += a * tNoise(p);
-            p = rot * p * 2.03 + vec2(4.1, 2.7);
-            a *= 0.45;
+            p = rot * p * 2.02 + vec2(4.1, 2.7);
+            a *= 0.48;
           }
           return v;
         }`
       )
       .replace(
-        '#include <normal_fragment_begin>',
-        `#include <normal_fragment_begin>
-        vec3 tFaceN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-        if (dot(tFaceN, normal) < 0.0) tFaceN = -tFaceN;
-        normal = normalize(mix(normal, tFaceN, 0.42));`
-      )
-      .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        // Equilateral triangular simplex lattice for clean storybook low-poly meadow facets
-        vec2 tp = mat2(0.96, -0.28, 0.28, 0.96) * (vTerrainWorldPos.xz * 0.34);
-        vec2 sPos = vec2(tp.x + tp.y * 0.57735027, tp.y * 1.15470054);
-        vec2 cell = floor(sPos);
-        vec2 frac = fract(sPos);
-        vec2 triId = cell + (frac.x > frac.y ? vec2(0.33, 0.0) : vec2(0.0, 0.67));
-        float triH = tHash21(triId);
+        // Smooth domain-warped wet-on-wet watercolor washes (zero triangles or facets!)
+        vec2 wp = vTerrainWorldPos.xz;
+        vec2 warp = vec2(
+          tFbm(wp * 0.052 + vec2(1.7, 9.2)),
+          tFbm(wp * 0.052 + vec2(8.3, 2.8))
+        );
+        float washA = tFbm(wp * 0.072 + warp * 1.40);
+        float washB = tFbm(wp * 0.165 - warp * 0.90 + vec2(4.2, -3.6));
+        float regMix = clamp(washA * 0.68 + washB * 0.32, 0.0, 1.0);
 
-        // Smooth broad painterly regions (zero noisy photo grit)
-        float regA = tFbm(vTerrainWorldPos.xz * 0.065);
-        float regB = tNoise(vTerrainWorldPos.xz * 0.14 + vec2(7.3, -4.1));
-        float regMix = clamp(regA * 0.72 + regB * 0.28, 0.0, 1.0);
-
-        // Grass (linear RGB tuned for warm storybook olive-lime under MeshStandardMaterial + ACESFilmic)
-        vec3 cloverShade = vec3(0.118, 0.275, 0.032);
-        vec3 springBase  = vec3(0.195, 0.380, 0.044);
-        vec3 sunnyLime   = vec3(0.305, 0.495, 0.058);
+        // Deeper, richer natural meadow greens (less lime!)
+        vec3 deepMoss   = vec3(0.068, 0.175, 0.038);
+        vec3 midMeadow  = vec3(0.115, 0.255, 0.046);
+        vec3 sunlitSage = vec3(0.178, 0.315, 0.056);
+        vec3 warmOchre  = vec3(0.205, 0.225, 0.068);
         vec3 grassCol = regMix < 0.5
-          ? mix(cloverShade, springBase, regMix * 2.0)
-          : mix(springBase, sunnyLime, (regMix - 0.5) * 2.0);
-        // Clean warm/cool polygonal tonal facets even on flat plains (~±8.5%)
-        grassCol *= mix(vec3(0.915, 0.945, 0.960), vec3(1.085, 1.062, 0.900), triH);
+          ? mix(deepMoss, midMeadow, regMix * 2.0)
+          : mix(midMeadow, sunlitSage, (regMix - 0.5) * 2.0);
+        grassCol = mix(grassCol, warmOchre, smoothstep(0.62, 0.92, washB) * 0.14);
 
-        // Living animated sunlit breeze wave drifting across the meadow
-        float windWave = sin(dot(vTerrainWorldPos.xz, vec2(0.26, 0.16)) - uTerrainTime * 1.10 + regA * 3.0);
-        float windSheen = smoothstep(0.22, 0.96, windWave) * 0.068;
-        grassCol *= (1.0 + windSheen) * mix(vec3(1.0), vec3(1.05, 1.03, 0.90), windSheen * 5.0);
+        // Tiny touch of aquarelle pigment-edge pooling + delicate cold-press brush/paper tooth
+        float bloomEdge = smoothstep(0.42, 0.50, washA) * (1.0 - smoothstep(0.50, 0.62, washA));
+        grassCol *= (1.0 - bloomEdge * 0.055);
+        float paperTooth = tNoise(wp * 0.85 + warp * 0.5) * 0.6 + tNoise(wp * 1.85) * 0.4;
+        grassCol *= (0.972 + paperTooth * 0.056);
 
-        // Velvety stylized sand, slate cliff rock, and snow
-        float duneWave = tNoise(vTerrainWorldPos.xz * 0.18 + vec2(-3.2, 5.4));
-        vec3 sandCol = vec3(0.52, 0.38, 0.165) * (0.96 + duneWave * 0.08) * (0.97 + triH * 0.06);
-        vec3 rockCol = vec3(0.24, 0.265, 0.295) * (0.915 + triH * 0.17);
-        vec3 snowCol = vec3(0.68, 0.75, 0.84) * (0.965 + triH * 0.07);
+        // Subtle living breeze wave drifting across the meadow
+        float windWave = sin(dot(wp, vec2(0.24, 0.15)) - uTerrainTime * 1.05 + washA * 2.8);
+        float windSheen = smoothstep(0.25, 0.96, windWave) * 0.046;
+        grassCol *= (1.0 + windSheen) * mix(vec3(1.0), vec3(1.04, 1.03, 0.92), windSheen * 5.0);
+
+        // Smooth painterly sand, rock, and snow (zero triangles)
+        vec3 sandCol = vec3(0.46, 0.35, 0.18) * (0.95 + washB * 0.10) * (0.98 + paperTooth * 0.04);
+        vec3 rockCol = vec3(0.19, 0.21, 0.235) * (0.91 + washB * 0.18) * (0.97 + paperTooth * 0.06);
+        vec3 snowCol = vec3(0.62, 0.70, 0.80) * (0.96 + washA * 0.08);
 
         vec4 bw = max(vBiomeW, vec4(0.0));
         float bSum = max(0.001, bw.x + bw.y + bw.z + bw.w);
@@ -337,7 +332,7 @@ export function buildTerrain3D(map) {
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'flagstead-stylized-terrain-v6-fog';
+  mat.customProgramCacheKey = () => 'flagstead-aquarelle-terrain-v7-fog';
 
   const terrainMesh = new THREE.Mesh(geo, mat);
   terrainMesh.receiveShadow = true;
@@ -665,10 +660,10 @@ function getYardDirtMaterial() {
     c.height = s;
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(s * 0.5, s * 0.5, s * 0.06, s * 0.5, s * 0.5, s * 0.48);
-    g.addColorStop(0.00, 'rgba(202, 176, 126, 0.44)');
-    g.addColorStop(0.52, 'rgba(190, 164, 114, 0.22)');
-    g.addColorStop(0.84, 'rgba(182, 158, 108, 0.06)');
-    g.addColorStop(1.00, 'rgba(182, 158, 108, 0.00)');
+    g.addColorStop(0.00, 'rgba(164, 142, 98, 0.48)');
+    g.addColorStop(0.52, 'rgba(130, 122, 78, 0.24)');
+    g.addColorStop(0.84, 'rgba(116, 112, 72, 0.08)');
+    g.addColorStop(1.00, 'rgba(116, 112, 72, 0.00)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, s, s);
     yardDirtTex = new THREE.CanvasTexture(c);
@@ -758,15 +753,15 @@ function createRoadTexture(isStone) {
   const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 
   if (!isStone) {
-    // Clean stylized sandy-beige footpath matching storybook cartoon grass
+    // Clean stylized warm golden-ochre footpath grounding naturally into deeper green meadow
     const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0.00, 'rgba(186, 158, 108, 0.00)');
-    grad.addColorStop(0.11, 'rgba(186, 158, 108, 0.84)');
-    grad.addColorStop(0.24, 'rgba(206, 180, 130, 0.95)');
-    grad.addColorStop(0.50, 'rgba(210, 184, 134, 0.96)');
-    grad.addColorStop(0.76, 'rgba(206, 180, 130, 0.95)');
-    grad.addColorStop(0.89, 'rgba(186, 158, 108, 0.84)');
-    grad.addColorStop(1.00, 'rgba(186, 158, 108, 0.00)');
+    grad.addColorStop(0.00, 'rgba(168, 142, 96, 0.00)');
+    grad.addColorStop(0.12, 'rgba(168, 142, 96, 0.80)');
+    grad.addColorStop(0.26, 'rgba(190, 164, 116, 0.94)');
+    grad.addColorStop(0.50, 'rgba(196, 170, 122, 0.95)');
+    grad.addColorStop(0.74, 'rgba(190, 164, 116, 0.94)');
+    grad.addColorStop(0.88, 'rgba(168, 142, 96, 0.80)');
+    grad.addColorStop(1.00, 'rgba(168, 142, 96, 0.00)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
@@ -776,8 +771,8 @@ function createRoadTexture(isStone) {
       const y = rnd() * h;
       const r = 6.0 + rnd() * 14.0;
       ctx.fillStyle = rnd() < 0.5
-        ? `rgba(176, 148, 98, ${0.09 + rnd() * 0.08})`
-        : `rgba(226, 204, 156, ${0.09 + rnd() * 0.08})`;
+        ? `rgba(156, 130, 86, ${0.10 + rnd() * 0.08})`
+        : `rgba(214, 190, 140, ${0.09 + rnd() * 0.08})`;
       ctx.beginPath(); ctx.ellipse(x, y, r * 1.25, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
       if (y < 18) { ctx.beginPath(); ctx.ellipse(x, y + h, r * 1.25, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
       if (y > h - 18) { ctx.beginPath(); ctx.ellipse(x, y - h, r * 1.25, r * 0.85, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
@@ -844,18 +839,18 @@ function createRoundJunctionMaterial(isStone) {
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
   if (!isStone) {
-    // 360° clean stylized sandy-beige junction pad blending seamlessly into footpaths
+    // 360° clean warm golden-ochre junction pad blending seamlessly into footpaths
     const g = ctx.createRadialGradient(cx, cy, s * 0.10, cx, cy, s * 0.47);
-    g.addColorStop(0.0, 'rgba(210, 184, 134, 0.96)');
-    g.addColorStop(0.62, 'rgba(202, 176, 126, 0.92)');
-    g.addColorStop(0.86, 'rgba(186, 158, 108, 0.72)');
-    g.addColorStop(1.0, 'rgba(186, 158, 108, 0.00)');
+    g.addColorStop(0.0, 'rgba(196, 170, 122, 0.95)');
+    g.addColorStop(0.62, 'rgba(186, 160, 112, 0.90)');
+    g.addColorStop(0.86, 'rgba(168, 142, 96, 0.72)');
+    g.addColorStop(1.0, 'rgba(168, 142, 96, 0.00)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 24; i++) {
       const a = rnd() * Math.PI * 2;
       const d = Math.pow(rnd(), 0.7) * s * 0.32;
-      ctx.fillStyle = rnd() < 0.5 ? 'rgba(176,148,98,0.12)' : 'rgba(226,204,156,0.12)';
+      ctx.fillStyle = rnd() < 0.5 ? 'rgba(156,130,86,0.12)' : 'rgba(214,190,140,0.12)';
       ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 4 + rnd() * 7, 0, Math.PI * 2); ctx.fill();
     }
   } else {
